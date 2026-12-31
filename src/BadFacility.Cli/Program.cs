@@ -25,10 +25,12 @@ internal static class Commands
           badfacility help
 
         Settings that stand in for a recipe file, or change one:
+          --seed N            another station; rooms that the recipe locks stay
           --purpose NAME      laboratory, military, shelter, power_station
           --style NAME        industrial, bunker, clean
           --condition NAME    abandoned, working
-          --depth 1..3        storeys below ground (2)
+          --size NAME         small, medium, large: rooms on each storey
+          --depth 1..6        storeys below ground (2)
           --floor-depth 12..15  how deep the first one lies, in metres (14)
           --damage 0..1       dirt, rubble and broken lamps (0.4)
           --loops 0..1        ways round beyond the one that every station has (0.4)
@@ -36,6 +38,9 @@ internal static class Commands
           --color #C8641E     colour of the owner
           --text STATION      what stands on the lift house
           --name NAME         name of the files
+
+        For the survey:
+          --lock N            lock N rooms of each station, plan the rest anew, and look at that one
 
         Pictures:
           --look cutaway|storeys|outside|inside   (cutaway)
@@ -45,7 +50,7 @@ internal static class Commands
           --eye X,Y,Z --at X,Y,Z   or stand here and look there; needs --room
           --power             the generator runs
           --yaw A --pitch A   where to look from, in radians
-          --size WxH          (1600x1000)
+          --pixels WxH        (1600x1000)
           --wire --clay --collision --no-props
         """;
 
@@ -60,7 +65,7 @@ internal static class Commands
             string key = args[i][2..];
             options[key] = flags.Contains(key) ? "yes" : i + 1 < args.Length ? args[++i] : throw new ArgumentException($"--{key} needs a value.");
         }
-        string[] known = [.. flags, "purpose", "style", "condition", "depth", "floor-depth", "damage", "loops", "angles", "color", "text", "name", "look", "storey", "cut", "room", "yaw", "pitch", "size", "lod", "eye", "at"];
+        string[] known = [.. flags, "purpose", "style", "condition", "depth", "floor-depth", "damage", "loops", "angles", "color", "text", "name", "look", "storey", "cut", "seed", "lock", "room", "yaw", "pitch", "pixels", "size", "lod", "eye", "at"];
         if (options.Keys.FirstOrDefault(k => !known.Contains(k)) is { } odd) throw new ArgumentException($"There is no --{odd}. Try: badfacility help");
         string Word(int i, string what) => i < words.Count ? words[i] : throw new ArgumentException($"Missing: {what}. Try: badfacility help");
         float Number(string key, float usual) => options.TryGetValue(key, out var v) ? float.TryParse(v, out float n) ? n : throw new ArgumentException($"--{key} needs a number.") : usual;
@@ -70,10 +75,12 @@ internal static class Commands
             var r = ulong.TryParse(word, out ulong seed) ? new Recipe { Seed = seed } : Recipe.FromJson(File.ReadAllText(word));
             return (r with
             {
+                Seed = !options.TryGetValue("seed", out var other) ? r.Seed : ulong.TryParse(other, out ulong s) ? s : throw new ArgumentException("--seed needs a whole number."),
                 Depth = (int)Number("depth", r.Depth), FloorDepth = Number("floor-depth", r.FloorDepth), Damage = Number("damage", r.Damage), Loops = Number("loops", r.Loops), Angles = Number("angles", r.Angles),
+                Size = options.GetValueOrDefault("size", r.Size),
                 Purpose = options.GetValueOrDefault("purpose", r.Purpose), Style = options.GetValueOrDefault("style", r.Style), Condition = options.GetValueOrDefault("condition", r.Condition),
                 OwnerColor = options.GetValueOrDefault("color", r.OwnerColor), OwnerText = options.GetValueOrDefault("text", r.OwnerText), Name = options.GetValueOrDefault("name", r.Name),
-            }).Check();
+            }).After(r).Check();
         }
 
         switch (words.Count == 0 ? "help" : words[0])
@@ -100,7 +107,7 @@ internal static class Commands
                 return Report(plan.Checks);
             }
             case "check": return Report(Facility.Generate(Order(Word(1, "a recipe or a seed"))).Checks);
-            case "survey": return Survey(ulong.Parse(Word(1, "the first seed")), ulong.Parse(Word(2, "the last seed")), Order);
+            case "survey": return Survey(ulong.Parse(Word(1, "the first seed")), ulong.Parse(Word(2, "the last seed")), Order, (int)Number("lock", 0));
             case "picture": return Picture(Order(Word(1, "a recipe or a seed")), Word(2, "a file"), options, Number);
             default: throw new ArgumentException($"There is no command '{words[0]}'. Try: badfacility help");
         }
@@ -125,39 +132,65 @@ internal static class Commands
         return checks.All(c => c.Passed) ? 0 : 1;
     }
 
-    private static int Survey(ulong first, ulong last, Func<string, Recipe> order)
+    private static int Survey(ulong first, ulong last, Func<string, Recipe> order, int locks)
     {
         if (last < first) throw new ArgumentException("The last seed comes before the first.");
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var rejected = new SortedDictionary<string, int>();
         var shapes = new HashSet<string>();
-        int bad = 0, all = 0;
+        int bad = 0, all = 0, things = 0, kept = 0;
+        double longest = 0;
         for (ulong seed = first; seed <= last; seed++)
         {
             all++;
             try
             {
-                var f = Facility.Generate(order(seed.ToString()));
+                var recipe = order(seed.ToString());
+                Plan? before = null;
+                if (locks > 0) (recipe, before) = WithLocks(recipe, locks);
+                double start = watch.Elapsed.TotalSeconds;
+                var f = Facility.Generate(recipe);
+                longest = Math.Max(longest, watch.Elapsed.TotalSeconds - start);
+                if (before is not null) { var (n, of) = Kept(before, f.Plan); (kept, things) = (kept + n, things + of); }
                 foreach (var (why, n) in f.Plan.Rejected) rejected[why] = rejected.GetValueOrDefault(why) + n;
                 // Rooms, not props: two seeds with the same rooms at the same places would be the same station.
                 shapes.Add(string.Join(' ', f.Plan.Rooms.Select(r => $"{r.Id}{r.Bounds}")));
                 if (f.Passed) continue;
                 foreach (var c in f.Checks.Where(c => !c.Passed)) Console.WriteLine($"seed {seed} FAILS {c.Id}: {c.Detail}");
             }
-            catch (NoLayoutException e) { Console.WriteLine(e.Message); }
+            catch (NoLayoutException e) { Console.WriteLine($"from seed {seed}: {e.Message}"); }
             bad++;
         }
-        Console.WriteLine($"{all} seeds, {all - bad} pass, {bad} fail, {shapes.Count} different layouts, {watch.Elapsed.TotalSeconds / all:0.0} s each");
+        Console.WriteLine($"{all} seeds, {all - bad} pass, {bad} fail, {shapes.Count} different layouts, {watch.Elapsed.TotalSeconds / all:0.0} s each, the longest {longest:0.0} s");
+        if (things > 0) Console.WriteLine($"{100f * kept / things:0.0} % of {things} things in locked rooms are still where they were");
         Console.WriteLine("Layouts that were thrown away on the way there:");
         foreach (var (why, n) in rejected.OrderByDescending(r => r.Value)) Console.WriteLine($"  {n,6}  {why}");
         return bad == 0 ? 0 : 1;
     }
 
+    /// <summary>The recipe of a station with some of its rooms locked and another seed, and the plan they come from.</summary>
+    private static (Recipe, Plan) WithLocks(Recipe recipe, int count)
+    {
+        var plan = Planner.Make(recipe);
+        var rooms = Purpose.Get(recipe.Purpose).Lockable(recipe.Size, recipe.Depth).Select(r => r.Id).Where(id => plan.Rooms.Any(r => r.Id == id)).ToList();
+        Rng.For(recipe.Seed, "locks").Shuffle(rooms);
+        var locked = rooms.Take(count).Aggregate(recipe, (r, id) => r.Lock(plan, id));
+        return ((locked with { Seed = recipe.Seed + 1_000_000 }).After(locked).Check(), plan);
+    }
+
+    /// <summary>How many of the things in locked rooms did not move, and how many there were.</summary>
+    private static (int, int) Kept(Plan before, Plan after)
+    {
+        HashSet<string> Things(Plan p) => [.. p.Fixtures.Where(f => after.Recipe.Keeps(f.Room.Id)).Select(f => $"{f.Room.Id} {f.Kind} {f.Foot}"), .. p.Places.Where(x => after.Recipe.Keeps(x.Room.Id)).Select(x => $"{x.Room.Id} {x.Type} {x.Foot}")];
+        var (old, now) = (Things(before), Things(after));
+        return (old.Count(now.Contains), old.Count);
+    }
+
     private static int Picture(Recipe recipe, string file, Dictionary<string, string> options, Func<string, float, float> number)
     {
         var f = Facility.Generate(recipe);
-        var size = options.GetValueOrDefault("size", "1600x1000").Split('x');
-        if (size.Length != 2 || !int.TryParse(size[0], out int width) || !int.TryParse(size[1], out int height) || width is < 16 or > 8192 || height is < 16 or > 8192) throw new ArgumentException("--size is written like 1600x1000.");
+        var size = options.GetValueOrDefault("pixels", "1600x1000").Split('x');
+        if (size.Length != 2 || !int.TryParse(size[0], out int width) || !int.TryParse(size[1], out int height) || width is < 16 or > 8192 || height is < 16 or > 8192) throw new ArgumentException("--pixels is written like 1600x1000.");
         string wanted = options.ContainsKey("room") ? "inside" : options.GetValueOrDefault("look", "cutaway");
         if (!Enum.TryParse<Look>(wanted, true, out var look)) throw new ArgumentException("--look is cutaway, storeys, outside or inside.");
         View view;

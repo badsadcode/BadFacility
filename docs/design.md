@@ -73,7 +73,7 @@ A **recipe** is a small file. Everything has a default, so `badfacility make --s
 | --- | --- | --- |
 | `purpose` | `military`, `laboratory`, `power_station`, `mine_head`, `data_centre`, `shelter`, `prison`, `storage`, `black_site` | Which departments and rooms there are |
 | `parts` | `underground`, `surface`, `both` | What is built. The plan is always made for both |
-| `size` | `small` (6 to 10 rooms), `medium` (15 to 30), `large` (40 to 80) | Rooms in the underground half |
+| `size` | `small` (6 to 10 rooms), `medium` (about 12), `large` (15 to 20) | Rooms on each storey of the underground half, without corridors |
 | `share` | 0.15 to 0.9 | Floor area above ground compared with below. This is Tom's "not that much smaller" |
 | `depth` | 1 to 6 floors | How many floors lie under each other |
 | `style` | `industrial`, `bunker`, `clean`, and more later | Walls, floors, frames, lamps |
@@ -434,14 +434,17 @@ some of step 2 with it.
 Medium and large sizes, a ramp, a lift to every floor, and truly round halls. All departments, two more styles, breakable walls, collapses, keys, the breach into
 BadCaves. 
 
-**Built so far (0.2):**
+**Built so far (0.3):**
 
 - [x] A lift to every floor, in about four of five stations. The rest keep their stairs and ladders for it.
 - [x] Round halls: one per station with two or more storeys, two storeys high, 16.5 to 19.5 m across, with a balcony. A door leads to it from the storey above where a
   corridor finds a way, otherwise two ladders from below. A hall with doors on all sides has none; 34 of 60 had one.
 - [x] Four purposes, each with its own rooms, prize, big hall and machine. They are data in `Plan/Purpose.cs`.
 - [x] Two more styles, and the condition `working`.
-- [ ] Medium and large sizes, a ramp, collapses, breakable walls, keys, decontamination, the way into BadCaves.
+- [x] Locked rooms (0.3): one keeps the rooms one likes and plans the rest anew. They keep place, shape and contents, and the ways between them stay too.
+- [x] Medium and large sizes (0.3), and up to six storeys. The heart, as large as a small station, is planned first on all storeys. Then each gets wings: a corridor
+  with rooms on its sides, and more big halls below.
+- [ ] A ramp, collapses, breakable walls, keys, decontamination, the way into BadCaves.
 
 ### Step 3: the surface base
 

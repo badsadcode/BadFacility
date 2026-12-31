@@ -160,7 +160,8 @@ public sealed class Visit
             var ahead = Feet + Geo.Flat(way * 0.35f, 0);
             if (Free(ahead, Person.Crouched) && !Free(ahead, Person.Height)) Crouched = true;
         }
-        if (Feet.Y < _f.Plan.FloorBelow - 30) Put(Geo.Flat(_f.Plan.Buildings[0].Door.At, 0.3f));
+        // Fallen out of the world, below the lowest floor.
+        if (Feet.Y < _f.Plan.Rooms.Min(r => r.Floor) - 20) Put(Geo.Flat(_f.Plan.Buildings[0].Door.At, 0.3f));
     }
 
     private bool Collide()

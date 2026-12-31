@@ -58,45 +58,95 @@ internal sealed class Furnisher
         ["lift_house"] = [new("shipping_crate", 1.2f, 1.2f, 1.2f, 2, "cover"), new("electrical_cabinet", 0.9f, 1.6f, 0.45f, 1), new("jerry_can", 0.35f, 0.47f, 0.17f, 2)],
     };
 
+    /// <summary>One thing that needs a place in a room.</summary>
+    /// <param name="Name">Its own name in the room. Together with the dice of the room it decides which place it likes best.</param>
+    /// <param name="Spots">All places that the shape of the room allows.</param>
+    /// <param name="Needs">What has to be free around it.</param>
+    /// <param name="Takes">What nothing else may use afterwards.</param>
+    /// <param name="Closes">Whether it is so big that two of them could wall a door off.</param>
+    private sealed record Thing(string Name, List<(Area Foot, int Facing)> Spots, Func<Area, Area> Needs, Func<Area, int, Area> Takes, Action<Area, int> Make, bool Closes = false);
+
     private readonly Plan _plan;
-    private readonly Rng _rng;
-    private readonly Dictionary<Room, List<Area>> _full = [];
+    /// <summary>Built-in things of each room, with the space that people need around them.</summary>
+    private readonly Dictionary<Room, List<Area>> _built = [];
+    /// <summary>In front of doors and vents nothing may stand, and nothing on the way to a button.</summary>
+    private readonly Dictionary<Room, List<Area>> _ways = [];
 
-    public static void Fill(Plan plan, Rng rng) => _ = new Furnisher(plan, rng);
+    public static void Fill(Plan plan) => _ = new Furnisher(plan);
 
-    private Furnisher(Plan plan, Rng rng)
+    private Furnisher(Plan plan)
     {
-        (_plan, _rng) = (plan, rng);
+        _plan = plan;
         foreach (var r in plan.Rooms)
         {
-            // In front of doors and vents nothing may stand, and nothing on the way to a button.
-            var full = _full[r] = [.. plan.WaysOf(r).Where(w => w.Walkable).Select(w => Area.Before(w.Face(r), w.Into(r), w.Width + 0.6f, r.Kind == RoomKind.Corridor ? 1.4f : 2.4f))];
-            full.AddRange(plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "ring") && (f.Kind != "slab" || f.Above < 5)).Select(f => f.Foot.Grow(f.Kind switch { "generator" => 1.2f, "rack" or "pillar" or "turbine" => 1.0f, _ => f.Machine ? 1.0f : 0.3f })));
-            full.AddRange(plan.Controls.Where(c => r.Holds(new Vector2(c.At.X, c.At.Z) + Compass.Flat(c.Facing) * 0.4f)).Select(c => Area.Before(new Vector2(c.At.X, c.At.Z) - Compass.Flat(c.Facing) * 0.1f, c.Facing, 0.9f, 1)));
-            foreach (var c in plan.Climbs.Where(c => !c.Lift && c.From == r)) full.Add(Area.Before(new Vector2(c.Bottom.X, c.Bottom.Z), c.Facing + 2 & 3, 1.6f, 1.6f));
+            var ways = _ways[r] = [.. plan.WaysOf(r).Where(w => w.Walkable).Select(w => Area.Before(w.Face(r), w.Into(r), w.Width + 0.6f, r.Kind == RoomKind.Corridor ? 1.4f : 2.4f))];
+            ways.AddRange(plan.Controls.Where(c => r.Holds(new Vector2(c.At.X, c.At.Z) + Compass.Flat(c.Facing) * 0.4f)).Select(c => Area.Before(new Vector2(c.At.X, c.At.Z) - Compass.Flat(c.Facing) * 0.1f, c.Facing, 0.9f, 1)));
+            foreach (var c in plan.Climbs.Where(c => !c.Lift && c.From == r)) ways.Add(Area.Before(new Vector2(c.Bottom.X, c.Bottom.Z), c.Facing + 2 & 3, 1.6f, 1.6f));
+            _built[r] = [.. plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "ring") && (f.Kind != "slab" || f.Above < 5)).Select(f => f.Foot.Grow(f.Kind switch { "generator" => 1.2f, "rack" or "pillar" or "turbine" => 1.0f, _ => f.Machine ? 1.0f : 0.3f }))];
         }
         Desk();
-        foreach (var r in plan.Rooms.Where(r => r.Job == "laboratory")) Benches(r);
-        // Rows of server racks, and cells of steel bars.
-        foreach (var r in plan.Rooms.Where(r => r.Job is "server_room" or "battery_room")) Along(r, "server", 5, 1.8f, 0.9f, 2.1f);
-        foreach (var r in plan.Rooms.Where(r => r.Job == "cell_block")) Along(r, "cell", 5, 2.4f, 2.4f, 2.6f);
         // The floor around the hole of a ladder is small enough without furniture.
-        foreach (var r in plan.Rooms.Where(r => r.Kind is not RoomKind.Shaft and not RoomKind.Vent && r.Hole is null)) Furnish(r);
-        foreach (var r in plan.Rooms.Where(r => r.Job == "generator_hall" || r.Roles.Contains("arena") || r.Circular)) Cover(r);
+        foreach (var r in plan.Rooms.Where(r => r.Kind is not RoomKind.Shaft and not RoomKind.Vent && r.Hole is null))
+        {
+            Arrange(r, [.. Benches(r), .. Rows(r), .. Furniture(r)]);
+            if (r.Job == "generator_hall" || r.Roles.Contains("arena") || r.Circular) Arrange(r, [.. Cover(r)]);
+        }
     }
 
-    private void Furnish(Room r)
+    /// <summary>
+    /// Finds a place for each thing, in two rounds. First as if the room had no doors, so that a room with the same dice always gets the same
+    /// answer. Then whatever stands in front of a door or a button looks for another place, and nothing else moves because of it. The room
+    /// remembers these, so that they too stay when it is locked.
+    /// </summary>
+    private void Arrange(Room r, List<Thing> things)
     {
-        foreach (var want in ByJob.GetValueOrDefault(r.Job) ?? [])
-            for (int i = _rng.Whole(want.Most > 1 ? 1 : 0, want.Most); i > 0; i--)
-                if (AlongWall(r, want.Width, want.Depth, 0.06f) is { } spot) Put(r, want, spot.Foot.Middle, spot.Facing);
+        List<Area> built = _built[r], ways = _ways[r], full = [.. built];
+        (Area Foot, int Facing)? Find(Thing t, IEnumerable<Area> besides)
+        {
+            var free = t.Spots.Where(s => { var need = t.Needs(s.Foot); return !full.Any(f => f.Touches(need)) && !besides.Any(f => f.Touches(need)); }).ToList();
+            return free.Count == 0 ? null : Rng.Steady(r.Dice, t.Name, free, Mark);
+        }
+        static (int, int, int) Mark((Area Foot, int Facing) s) => ((int)MathF.Round(s.Foot.Middle.X * 100), (int)MathF.Round(s.Foot.Middle.Y * 100), s.Facing);
+        var wished = new List<(Thing Thing, Area Foot, int Facing)>();
+        foreach (var t in things) if (Find(t, []) is { } spot) { wished.Add((t, spot.Foot, spot.Facing)); full.Add(t.Takes(spot.Foot, spot.Facing)); }
+
+        bool Stays((Thing Thing, Area Foot, int Facing) w) { var need = w.Thing.Needs(w.Foot); return !ways.Any(f => f.Touches(need)); }
+        // In a locked room some have moved before.
+        var before = _plan.Recipe.Locks.FirstOrDefault(l => l.Room == r.Id && l.State != LockState.New)?.Moved.ToDictionary(m => m.Thing, m => (m.X, m.Z, m.Facing)) ?? [];
+        for (int i = 0; i < wished.Count; i++)
+        {
+            var (t, _, _) = wished[i];
+            if (before.TryGetValue(t.Name, out var mark) && t.Spots.FindIndex(s => Mark(s) == mark) is >= 0 and var at) (wished[i], r.Moved[t.Name]) = ((t, t.Spots[at].Foot, t.Spots[at].Facing), mark);
+        }
+        full = [.. built, .. wished.Where(Stays).Select(w => w.Thing.Takes(w.Foot, w.Facing))];
+        foreach (var w in wished.OrderBy(w => Stays(w) ? 0 : 1))
+        {
+            var spot = Stays(w) ? (w.Foot, w.Facing) : Find(w.Thing, ways);
+            if (spot is not { } s || w.Thing.Closes && !StaysOpen(r, s.Foot)) continue;
+            if (!Stays(w)) r.Moved[w.Thing.Name] = Mark(s);
+            w.Thing.Make(s.Foot, s.Facing);
+            full.Add(w.Thing.Takes(s.Foot, s.Facing));
+        }
+        built.AddRange(full.Except(built).ToList());
     }
 
-    private void Put(Room r, Want want, Vector2 at, int facing) =>
-        _plan.Places.Add(new($"place_{_plan.Places.Count + 1}", r, want.Type, new(want.Width, want.Height, want.Depth), "floor", Geo.Flat(at, r.Floor), facing, want.Tag is null ? ["modern", "worn"] : ["modern", "worn", want.Tag], (uint)_rng.Whole(1, 999_999)));
+    private IEnumerable<Thing> Furniture(Room r)
+    {
+        var rng = Rng.For(r.Dice, "furniture");
+        foreach (var want in ByJob.GetValueOrDefault(r.Job) ?? [])
+            for (int i = rng.Whole(want.Most > 1 ? 1 : 0, want.Most); i > 0; i--)
+            {
+                string name = $"{want.Type} {i}";
+                yield return AtWall(r, name, want.Width, want.Depth, 0.06f, (foot, facing) => Put(r, want, foot.Middle, facing, name));
+            }
+    }
 
-    /// <summary>A free piece of floor against a wall, looking into the room.</summary>
-    private (Area Foot, int Facing)? AlongWall(Room r, float width, float depth, float gap)
+    private void Put(Room r, Want want, Vector2 at, int facing, string name) =>
+        _plan.Places.Add(new($"place_{_plan.Places.Count + 1}", r, want.Type, new(want.Width, want.Height, want.Depth), "floor", Geo.Flat(at, r.Floor), facing, want.Tag is null ? ["modern", "worn"] : ["modern", "worn", want.Tag], (uint)Rng.For(r.Dice, "prop " + name).Whole(1, 999_999)));
+
+    /// <summary>Something that stands against a wall and looks into the room.</summary>
+    /// <param name="front">How much floor before it belongs to it.</param>
+    private static Thing AtWall(Room r, string name, float width, float depth, float gap, Action<Area, int> make, float front = 0, bool closes = false)
     {
         var spots = new List<(Area, int)>();
         foreach (var e in r.Edges)
@@ -106,18 +156,14 @@ internal sealed class Furnisher
             for (float s = width / 2 + 0.1f; s <= e.Length - width / 2 - 0.1f; s += 0.25f)
             {
                 var foot = Area.Before(e.From + e.Along * s + e.Inward * gap, facing, width, depth);
-                if (Fits(r, foot)) spots.Add((foot, facing));
+                if (Inside(r, foot)) spots.Add((foot, facing));
             }
         }
-        if (spots.Count == 0) return null;
-        var spot = _rng.Pick(spots);
-        _full[r].Add(spot.Item1.Grow(0.05f));
-        return spot;
+        return new(name, spots, foot => foot, (foot, facing) => front > 0 ? Area.Before(foot.Middle, facing, width, depth / 2 + front) : foot.Grow(0.05f), make, closes);
     }
 
-    private bool Fits(Room r, Area foot)
+    private static bool Inside(Room r, Area foot)
     {
-        if (_full[r].Any(f => f.Touches(foot))) return false;
         for (float x = foot.X0 + 0.02f; ; x = MathF.Min(x + 0.4f, foot.X1 - 0.02f))
         {
             for (float z = foot.Z0 + 0.02f; ; z = MathF.Min(z + 0.4f, foot.Z1 - 0.02f)) { if (r.At(Compass.SquareAt(x), Compass.SquareAt(z)) != Cell.Full) return false; if (z >= foot.Z1 - 0.03f) break; }
@@ -131,15 +177,20 @@ internal sealed class Furnisher
         var w = _plan.Ways.First(w => w.Kind == WayKind.Window);
         var r = _plan.Room("control_room");
         var foot = Area.Before(w.Face(r) + Compass.Flat(w.Into(r)) * 0.08f, w.Into(r), w.Width - 0.2f, 0.8f);
-        if (!Fits(r, foot)) return;
+        if (!Inside(r, foot) || _ways[r].Any(a => a.Touches(foot))) return;
         _plan.Fixtures.Add(new("desk_1", "desk", r, foot, 0.95f, w.Into(r)));
-        _full[r].Add(foot.Grow(0.6f));
+        _built[r].Add(foot.Grow(0.6f));
     }
 
-    /// <summary>Built-in things of one kind side by side along the walls, as many as fit.</summary>
-    private void Along(Room r, string kind, int most, float width, float depth, float height)
+    /// <summary>Rows of server racks along the walls, and cells of steel bars.</summary>
+    private IEnumerable<Thing> Rows(Room r)
     {
-        for (int i = 1; i <= most; i++) if (AlongWall(r, width, depth, 0.02f) is { } spot && StaysOpen(r, spot.Foot)) { _plan.Fixtures.Add(new($"{r.Id}_{kind}_{i}", kind, r, spot.Foot, height, spot.Facing)); _full[r].Add(Area.Before(spot.Foot.Middle, spot.Facing, width, depth / 2 + 1.2f)); }
+        var (kind, width, depth, height) = r.Job switch { "server_room" or "battery_room" => ("server", 1.8f, 0.9f, 2.1f), "cell_block" => ("cell", 2.4f, 2.4f, 2.6f), _ => ("", 0f, 0f, 0f) };
+        if (kind != "") for (int i = 1; i <= 5; i++)
+        {
+            string id = $"{r.Id}_{kind}_{i}";
+            yield return AtWall(r, $"{kind} {i}", width, depth, 0.02f, (foot, facing) => _plan.Fixtures.Add(new(id, kind, r, foot, height, facing)), front: 1.2f, closes: true);
+        }
     }
 
     /// <summary>Whether one still gets from every opening of a room to every other with one more thing in it. Two cells in a corner can close a door off.</summary>
@@ -162,42 +213,44 @@ internal sealed class Furnisher
         return doors.All(seen.Contains);
     }
 
-    private void Benches(Room r)
+    private IEnumerable<Thing> Benches(Room r)
     {
-        for (int i = 1; i <= 3; i++) if (AlongWall(r, _rng.Pick(new[] { 2.4f, 3.0f }), 0.8f, 0.06f) is { } spot) _plan.Fixtures.Add(new($"bench_{i}", "bench", r, spot.Foot, 0.92f, spot.Facing));
+        if (r.Job != "laboratory") yield break;
+        var rng = Rng.For(r.Dice, "benches");
+        for (int i = 1; i <= 3; i++)
+        {
+            string id = $"bench_{i}";
+            yield return AtWall(r, id, rng.Pick(new[] { 2.4f, 3.0f }), 0.8f, 0.06f, (foot, facing) => _plan.Fixtures.Add(new(id, "bench", r, foot, 0.92f, facing)));
+        }
         // One in the middle, if there is room to walk around it.
         var b = r.Bounds.Metres;
         var spots = new List<(Area, int)>();
         for (float x = b.X0; x < b.X1; x += 0.5f) for (float z = b.Z0; z < b.Z1; z += 0.5f) foreach (int way in new[] { 0, 1 })
         {
             var foot = way == 1 ? Area.Around(new(x, z), 2.8f, 1.5f) : Area.Around(new(x, z), 1.5f, 2.8f);
-            if (Fits(r, foot.Grow(1.3f))) spots.Add((foot, way));
+            if (Inside(r, foot.Grow(1.3f))) spots.Add((foot, way));
         }
-        if (spots.Count == 0) return;
-        var (area, facing) = _rng.Pick(spots);
-        _plan.Fixtures.Add(new("island_1", "bench", r, area, 0.92f, facing));
-        _full[r].Add(area.Grow(0.9f));
+        yield return new("island", spots, foot => foot.Grow(1.3f), (foot, _) => foot.Grow(0.9f), (foot, facing) => _plan.Fixtures.Add(new("island_1", "bench", r, foot, 0.92f, facing)));
     }
 
     /// <summary>Things to hide behind, standing free between the machine and the doors.</summary>
-    private void Cover(Room hall)
+    private IEnumerable<Thing> Cover(Room hall)
     {
         var kinds = new Want[] { new("sandbag_wall", 2.0f, 1.1f, 0.5f, 1, "cover"), new("shipping_crate", 1.4f, 1.4f, 1.4f, 1, "cover"), new("concrete_barrier", 2.0f, 1.0f, 0.6f, 1, "cover") };
         var b = hall.Bounds.Metres;
+        var rng = Rng.For(hall.Dice, "cover");
         for (int i = hall.Roles.Contains("arena") ? 9 : 5; i > 0; i--)
         {
-            var want = _rng.Pick(kinds);
-            var spots = new List<(Vector2, int)>();
+            var want = rng.Pick(kinds);
+            string name = $"cover {i}";
+            var spots = new List<(Area, int)>();
             for (float x = b.X0 + 1; x < b.X1 - 1; x += 0.5f) for (float z = b.Z0 + 1; z < b.Z1 - 1; z += 0.5f) for (int way = 0; way < 4; way++)
             {
                 var foot = Area.Around(new(x, z), way % 2 == 0 ? want.Depth : want.Width, way % 2 == 0 ? want.Width : want.Depth);
                 // Two metres and a bit on all sides, so that even the widest get past.
-                if (Fits(hall, foot.Grow(1.05f))) spots.Add((new(x, z), way));
+                if (Inside(hall, foot.Grow(1.05f))) spots.Add((foot, way));
             }
-            if (spots.Count == 0) continue;
-            var (at, facing) = _rng.Pick(spots);
-            Put(hall, want, at, facing);
-            _full[hall].Add(_plan.Places[^1].Foot.Grow(1.05f));
+            yield return new(name, spots, foot => foot.Grow(1.05f), (foot, _) => foot.Grow(1.05f), (foot, facing) => Put(hall, want, foot.Middle, facing, name));
         }
     }
 }

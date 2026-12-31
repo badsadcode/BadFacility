@@ -27,8 +27,12 @@
         <TextBlock Classes="group" Text="Seed" />
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
           <NumericUpDown x:Name="SeedBox" Minimum="0" Maximum="18446744073709551615" Increment="1" FormatString="0" AutomationProperties.Name="Seed" />
-          <Button x:Name="ShuffleButton" Grid.Column="1" Classes="primary" Content="Shuffle" ToolTip.Tip="Another station with the same settings" />
+          <Button x:Name="ShuffleButton" Grid.Column="1" Classes="primary" Content="Shuffle" ToolTip.Tip="Another station with the same settings. Locked rooms stay" />
         </Grid>
+        <TextBlock Classes="group" Text="Locked rooms" />
+        <TextBlock x:Name="LocksText" Classes="muted" TextWrapping="Wrap" />
+        <WrapPanel x:Name="LockList" Margin="0,4,0,0" />
+        <Button x:Name="UnlockAllButton" Content="Unlock all" IsVisible="False" Margin="0,4,0,0" />
         <TextBlock Classes="group" Text="What it was built for" />
         <ComboBox x:Name="PurposeBox" HorizontalAlignment="Stretch" AutomationProperties.Name="Purpose" />
         <TextBlock x:Name="PurposeText" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" />
@@ -37,9 +41,11 @@
           <ComboBox x:Name="StyleBox" HorizontalAlignment="Stretch" AutomationProperties.Name="Style" />
           <ComboBox x:Name="ConditionBox" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Condition" />
         </Grid>
+        <TextBlock Classes="group" Text="Size of each storey" />
+        <ListBox x:Name="SizeList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Size"><ListBoxItem>Small</ListBoxItem><ListBoxItem>Medium</ListBoxItem><ListBoxItem>Large</ListBoxItem></ListBox>
         <TextBlock Classes="group" Text="Storeys below ground" />
-        <ListBox x:Name="DepthList" Classes="segments" HorizontalAlignment="Left"><ListBoxItem>1</ListBoxItem><ListBoxItem>2</ListBoxItem><ListBoxItem>3</ListBoxItem></ListBox>
-        <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="The first is the small station. Below it lie big staircases, open halls, racks and one round hall. Three take the longest to plan." />
+        <ListBox x:Name="DepthList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Storeys" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="Below the first lie big staircases, open halls, racks and one round hall. Large and deep stations take much longer to plan." />
         <StackPanel x:Name="Sliders" />
         <TextBlock Classes="group" Text="Owner" />
         <Grid ColumnDefinitions="*,90" ColumnSpacing="6">
@@ -65,6 +71,16 @@
       </Border>
       <app:Viewport x:Name="View" Grid.Row="1" />
       <app:PlanView x:Name="Plan" Grid.Row="1" />
+      <Border x:Name="RoomBox" Grid.Row="1" IsVisible="False" Background="#E8161B20" CornerRadius="5" Padding="12,9" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14" MaxWidth="420">
+        <StackPanel Spacing="7">
+          <TextBlock x:Name="RoomText" FontSize="15" FontWeight="SemiBold" />
+          <TextBlock x:Name="RoomAbout" Classes="muted" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button x:Name="LockButton" Classes="primary" Content="Lock" ToolTip.Tip="Key L" />
+            <Button x:Name="StandButton" Content="Stand in it" ToolTip.Tip="Or double-click the room" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
       <Border x:Name="OfferBox" Grid.Row="1" IsVisible="False" IsHitTestVisible="False" Background="#C0101418" CornerRadius="5" Padding="12,6" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,90"><TextBlock x:Name="OfferText" FontSize="15" /></Border>
       <Border x:Name="SaidBox" Grid.Row="1" IsVisible="False" IsHitTestVisible="False" Background="#C0101418" CornerRadius="5" Padding="12,6" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0" MaxWidth="620"><TextBlock x:Name="SaidText" FontSize="15" TextWrapping="Wrap" /></Border>
       <TextBlock x:Name="PlaceText" Grid.Row="1" IsVisible="False" IsHitTestVisible="False" Margin="14" FontSize="14" HorizontalAlignment="Left" VerticalAlignment="Top" />

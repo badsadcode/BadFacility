@@ -22,6 +22,8 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _rest = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private Action? _resting;
     private bool _updating;
+    /// <summary>To be said as soon as the station that is being built stands.</summary>
+    private string _note = "";
     private DateTime _saidAt;
     /// <summary>For tests: with BADFACILITY_QUIET set to the number of a view, 0 to 4, the window opens on it and never takes the focus. A room may follow, as in "4 ladder_hut".</summary>
     private static readonly int? QuietView = int.TryParse(Environment.GetEnvironmentVariable("BADFACILITY_QUIET")?.Split(' ')[0], out int view) ? Math.Clamp(view, 0, 4) : null;
@@ -50,6 +52,8 @@ public sealed partial class MainWindow : Window
 
         NameBox.TextChanged += (_, _) => { if (!_updating) _session.Edit("name", r => r with { Name = NameBox.Text ?? "" }); };
         SeedBox.ValueChanged += (_, e) => { if (!_updating && e.NewValue is { } v) Later(() => _session.Edit("seed", r => r with { Seed = (ulong)v })); };
+        DepthList.ItemsSource = Enumerable.Range(1, Recipe.MostDepth).ToList();
+        SizeList.SelectionChanged += (_, _) => { if (!_updating && SizeList.SelectedIndex >= 0) _session.Edit("size", r => r with { Size = Recipe.Sizes[SizeList.SelectedIndex] }); };
         DepthList.SelectionChanged += (_, _) => { if (!_updating && DepthList.SelectedIndex >= 0) _session.Edit("depth", r => r with { Depth = DepthList.SelectedIndex + 1 }); };
         PurposeBox.ItemsSource = Purpose.All.Select(p => PlanDrawing.Words(p.Id)).ToList();
         StyleBox.ItemsSource = Core.Style.All.Select(PlanDrawing.Words).ToList();
@@ -77,15 +81,20 @@ public sealed partial class MainWindow : Window
         ModeList.SelectionChanged += (_, _) => View.Change(v => v with { Mode = (ViewMode)Math.Max(0, ModeList.SelectedIndex) });
         ShowProps.IsCheckedChanged += (_, _) => View.Change(v => v with { StandIns = ShowProps.IsChecked == true });
         ShowCollision.IsCheckedChanged += (_, _) => View.Change(v => v with { Collision = ShowCollision.IsChecked == true });
-        Plan.RoomChosen += room => { View.StandIn(room); LookList.SelectedIndex = 4; };
+        Plan.RoomChosen += Stand;
+        Plan.RoomPicked += _ => ShowRoom();
+        LockButton.Click += (_, _) => ToggleLock();
+        StandButton.Click += (_, _) => { if (Plan.Picked is { } room) Stand(room); };
+        UnlockAllButton.Click += (_, _) => _session.UnlockAll();
         View.Drawn += s => _facts["Drawn now"].Text = $"{s.Triangles:N0} in {s.Parts} of {s.AllParts} parts";
         View.Failed += Status;
         View.Walked += ShowWalk;
 
         _session.RecipeChanged += ShowRecipe;
         _session.FacilityChanged += ShowFacility;
+        _session.Dropped += rooms => _note = $"No longer locked, because this station has no such room: {string.Join("; ", rooms.Select(NameOf))}.";
         _session.Started += () => { BusyBox.IsVisible = true; Status(""); };
-        _session.Failed += e => { BusyBox.IsVisible = _session.Busy; Status(e.Message); };
+        _session.Failed += e => { BusyBox.IsVisible = _session.Busy; Status(e.Message); ShowRoom(); };
         AddHandler(KeyDownEvent, Shortcut, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         LookList.SelectedIndex = QuietView ?? 1;
         _session.Start();
@@ -101,6 +110,7 @@ public sealed partial class MainWindow : Window
         bool plan = tab == 0, walk = tab == 4;
         Plan.IsVisible = plan;
         View.IsVisible = !plan;
+        ShowRoom();
         if (!plan) View.Choose((Look)(tab - 1));
         CutPanel.IsVisible = tab is 1 or 2;
         StoreyList.IsEnabled = tab == 1;
@@ -108,7 +118,7 @@ public sealed partial class MainWindow : Window
         ResetButton.IsVisible = !walk;
         RestartButton.IsVisible = PowerBox.IsVisible = PlaceText.IsVisible = walk;
         if (!walk) OfferBox.IsVisible = SaidBox.IsVisible = false;
-        HintText.Text = plan ? "Drag to move · wheel to zoom · double-click a room to stand in it"
+        HintText.Text = plan ? "Click a room to lock it · double-click to stand in it · drag to move · wheel to zoom"
             : walk ? "W A S D to walk · drag to look · E to use · Q to ride up · Shift to run · C to crouch · on a ladder W and S climb"
             : "Drag to turn · right-drag to move · wheel to zoom · double-click to reset";
         if (!plan) Take();
@@ -160,6 +170,7 @@ public sealed partial class MainWindow : Window
         var r = _session.Recipe;
         if (NameBox.Text != r.Name) NameBox.Text = r.Name;
         SeedBox.Value = r.Seed;
+        SizeList.SelectedIndex = Array.IndexOf(Recipe.Sizes, r.Size);
         DepthList.SelectedIndex = r.Depth - 1;
         PurposeBox.SelectedIndex = Array.FindIndex(Purpose.All, p => p.Id == r.Purpose);
         PurposeText.Text = Purpose.Get(r.Purpose).About + ".";
@@ -168,10 +179,64 @@ public sealed partial class MainWindow : Window
         OwnerBox.Text = r.OwnerText;
         ColorBox.Text = r.OwnerColor;
         foreach (var refresh in _refresh) refresh();
+        ShowLocks();
         UndoButton.IsEnabled = _session.CanUndo;
         RedoButton.IsEnabled = _session.CanRedo;
         Title = $"{(_session.Unsaved ? "● " : "")}{r.FileName} · BadFacility";
         _updating = false;
+    }
+
+    private void Stand(Room room) { View.StandIn(room); LookList.SelectedIndex = 4; }
+
+    /// <summary>From barracks_2_b to "Barracks B, floor 2".</summary>
+    private static string NameOf(string id)
+    {
+        var parts = id.Split('_').ToList();
+        string letter = "", floor = "";
+        if (parts[^1].Length == 1 && char.IsAsciiLetterLower(parts[^1][0])) { letter = " " + parts[^1].ToUpperInvariant(); parts.RemoveAt(parts.Count - 1); }
+        if (int.TryParse(parts[^1], out int number)) { floor = $", floor {number}"; parts.RemoveAt(parts.Count - 1); }
+        return PlanDrawing.Words(string.Join('_', parts)) + letter + floor;
+    }
+
+    private bool CanLock(Room room) => Purpose.Get(_session.Recipe.Purpose).Lockable(_session.Recipe.Size, _session.Recipe.Depth).Any(r => r.Id == room.Id);
+
+    private void ToggleLock() { if (Plan.IsVisible && Plan.Picked is { } room && CanLock(room)) _session.ToggleLock(room.Id); }
+
+    /// <summary>The list on the left and the padlocks on the plan.</summary>
+    private void ShowLocks()
+    {
+        var recipe = _session.Recipe;
+        string[] locked = [.. recipe.Locks.Select(l => l.Room).Where(recipe.Keeps)];
+        LocksText.Text = locked.Length == 0 ? "None. Click a room on the floor plan and lock it, then shuffle the rest." : "They stay when you shuffle. Corridors and doors between them stay too.";
+        UnlockAllButton.IsVisible = locked.Length > 1;
+        LockList.Children.Clear();
+        foreach (string id in locked)
+        {
+            var button = new Button { Content = NameOf(id) + "  ✕", FontSize = 12, Padding = new Thickness(7, 3), Margin = new Thickness(0, 0, 5, 5) };
+            ToolTip.SetTip(button, "Unlock");
+            AutomationProperties.SetName(button, "Unlock " + NameOf(id));
+            button.Click += (_, _) => _session.ToggleLock(id);
+            LockList.Children.Add(button);
+        }
+        Plan.ShowLocks(recipe.Keeps);
+        ShowRoom();
+    }
+
+    /// <summary>The box about the room that was clicked on the floor plan.</summary>
+    private void ShowRoom()
+    {
+        var room = Plan.Picked;
+        RoomBox.IsVisible = Plan.IsVisible && room is not null;
+        if (room is null) return;
+        bool can = CanLock(room), locked = _session.Recipe.Keeps(room.Id);
+        RoomText.Text = NameOf(room.Id);
+        RoomAbout.Text = !can ? "Shafts, stairs, corridors and buildings cannot be locked: they join the rooms, so they change with them. A corridor stays by itself when all its rooms are locked."
+            : room.Job == "control_room" && !locked ? "Locks the generator hall too, because the window looks into it."
+            : room.Job == "generator_hall" && _session.Recipe.Keeps("control_room") ? "Unlocks the control room too, because its window looks in here."
+            : $"{room.Size:0} m², {room.Height:0.#} m high";
+        LockButton.IsVisible = can;
+        LockButton.IsEnabled = _session.UpToDate;
+        LockButton.Content = locked ? "Unlock" : "Lock";
     }
 
     private void ShowFacility()
@@ -186,7 +251,7 @@ public sealed partial class MainWindow : Window
         View.Change(v => v with { Storey = storey + 1 });
         View.Show(f);
         Plan.Show(f);
-        if (Environment.GetEnvironmentVariable("BADFACILITY_QUIET")?.Split(' ') is [_, var name]) View.StandIn(f.Plan.Room(name));
+        if (Environment.GetEnvironmentVariable("BADFACILITY_QUIET")?.Split(' ') is [_, var name]) { if (Plan.IsVisible) Plan.Pick(f.Plan.Room(name)); else View.StandIn(f.Plan.Room(name)); }
         var rooms = f.Plan.Rooms.Where(r => r.Level > 0 && r.Kind != RoomKind.Shaft).ToList();
         _facts["Rooms"].Text = $"{rooms.Count(r => r.Kind == RoomKind.Room)}, and {rooms.Count(r => r.Kind == RoomKind.Corridor)} corridors";
         _facts["Floor area"].Text = $"{rooms.Sum(r => r.Size):N0} m²";
@@ -203,7 +268,9 @@ public sealed partial class MainWindow : Window
             Proof.Children.Add(text);
         }
         ExportButton.IsEnabled = f.Passed;
-        Status(f.Passed ? "" : "This station fails its proof, so it cannot be exported. Try another seed.");
+        ShowRoom();
+        Status(f.Passed ? _note : "This station fails its proof, so it cannot be exported. Try another seed.");
+        _note = "";
     }
 
     private void Status(string text) => StatusText.Text = text;
@@ -236,8 +303,8 @@ public sealed partial class MainWindow : Window
         if (_session.Facility is not { } f || _session.Busy) return;
         var folders = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Folder for the files" });
         if (folders.Count == 0 || folders[0].TryGetLocalPath() is not { } folder) return;
-        // The name may have changed since this station was built, and it changes nothing but the names of the files.
-        if (f.Recipe.Name != _session.Recipe.Name) f = await Task.Run(() => Facility.Generate(_session.Recipe));
+        // The name and the locks may have changed since this station was built. They change nothing but the recipe that goes with it.
+        if (f.Recipe != _session.Recipe) f = await Task.Run(() => Facility.Generate(_session.Recipe));
         Status("Writing…");
         var paths = await Task.Run(() => Exporter.Save(f, folder));
         Status($"{paths.Count} files, {paths.Sum(p => new FileInfo(p).Length) / 1048576f:0.0} MB, in {folder}");
@@ -245,6 +312,7 @@ public sealed partial class MainWindow : Window
 
     private void Shortcut(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.L && e.KeyModifiers == KeyModifiers.None && Plan.IsVisible && FocusManager?.GetFocusedElement() is not TextBox) { ToggleLock(); e.Handled = true; return; }
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
         switch (e.Key)
         {

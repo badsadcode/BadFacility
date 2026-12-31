@@ -87,6 +87,12 @@ public sealed class Room(string id, string job, string department, RoomKind kind
     /// <summary>The shaft that opens into the floor of this room, if there is one.</summary>
     public Room? Hole { get; init; }
     public List<string> Roles { get; } = [];
+    /// <summary>Decides everything inside this room, and nothing outside.</summary>
+    public uint Dice { get; internal set; }
+    /// <summary>Things that a door or a button has pushed away from the place they would like best: x and z in centimetres, and where they look.</summary>
+    public Dictionary<string, (int X, int Z, int Facing)> Moved { get; } = [];
+    /// <summary>The corners it has lost.</summary>
+    public List<Corner> Corners { get; } = [];
     /// <summary>Rooms that can be seen from here if every door stands open, itself included.</summary>
     public SortedSet<int> Sees { get; } = [];
 
@@ -167,8 +173,17 @@ public sealed class Room(string id, string job, string department, RoomKind kind
         return area > 1e-5f ? piece : [];
     }
 
+    /// <summary>Takes a corner away, as a triangle or as a rectangle.</summary>
+    public void Cut(Corner c)
+    {
+        var b = Bounds;
+        if (c.Notch) Remove(new(c.East ? b.X1 - c.Width : b.X0, c.South ? b.Z1 - c.Length : b.Z0, c.East ? b.X1 : b.X0 + c.Width, c.South ? b.Z1 : b.Z0 + c.Length));
+        else CutCorner(c.East, c.South, c.Width);
+        Corners.Add(c);
+    }
+
     /// <summary>Takes squares away again, for an L.</summary>
-    public void Remove(Rect r) { for (int x = r.X0; x < r.X1; x++) for (int z = r.Z0; z < r.Z1; z++) _cells.Remove((x, z)); Trace(); }
+    private void Remove(Rect r) { for (int x = r.X0; x < r.X1; x++) for (int z = r.Z0; z < r.Z1; z++) _cells.Remove((x, z)); Trace(); }
 
     /// <summary>What is left of a square when its corner towards this side is gone.</summary>
     private static Cell Without(bool east, bool south) => (east, south) switch { (false, false) => Cell.NoWestNorth, (true, false) => Cell.NoEastNorth, (true, true) => Cell.NoEastSouth, _ => Cell.NoWestSouth };
@@ -194,6 +209,44 @@ public sealed class Room(string id, string job, string department, RoomKind kind
 
     /// <summary>Adds squares, some of them halves.</summary>
     public void Add(IEnumerable<((int X, int Z) Square, Cell Cell)> squares) { foreach (var (s, c) in squares) _cells[s] = c; Trace(); }
+
+    /// <summary>The corners of its wall in order, as x and z in turns. Nothing if it has an island of rock inside.</summary>
+    public int[]? Outline()
+    {
+        for (int i = 0; i < Edges.Count; i++) if (Edges[i].To != Edges[(i + 1) % Edges.Count].From) return null;
+        static int Number(float metres) => (int)MathF.Round((metres + Compass.Square / 2) / Compass.Square);
+        return [.. Edges.SelectMany(e => new[] { Number(e.From.X), Number(e.From.Y) })];
+    }
+
+    /// <summary>The way back from an outline to squares.</summary>
+    public Room FillOutline(int[] outline)
+    {
+        int n = outline.Length / 2;
+        bool Inside(float x, float z)
+        {
+            bool inside = false;
+            for (int i = 0, j = n - 1; i < n; j = i++)
+            {
+                float xi = outline[i * 2], zi = outline[i * 2 + 1], xj = outline[j * 2], zj = outline[j * 2 + 1];
+                if (zi > z != zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+            }
+            return inside;
+        }
+        var xs = outline.Where((_, i) => i % 2 == 0).ToList();
+        var zs = outline.Where((_, i) => i % 2 == 1).ToList();
+        for (int x = xs.Min(); x < xs.Max(); x++) for (int z = zs.Min(); z < zs.Max(); z++)
+        {
+            // One point near the middle of each side tells a whole square from a half one.
+            bool east = Inside(x + 0.8f, z + 0.5f), south = Inside(x + 0.5f, z + 0.8f), west = Inside(x + 0.2f, z + 0.5f), north = Inside(x + 0.5f, z + 0.2f);
+            var cell = (east, south, west, north) switch
+            {
+                (true, true, true, true) => Cell.Full, (true, true, false, false) => Cell.NoWestNorth, (false, true, true, false) => Cell.NoEastNorth,
+                (false, false, true, true) => Cell.NoEastSouth, (true, false, false, true) => Cell.NoWestSouth, _ => Cell.None,
+            };
+            if (cell != Cell.None) _cells[(x, z)] = cell;
+        }
+        return Trace();
+    }
 
     /// <summary>Whether all of a rectangle lies inside, away from cut corners.</summary>
     public bool HoldsAll(Area a)

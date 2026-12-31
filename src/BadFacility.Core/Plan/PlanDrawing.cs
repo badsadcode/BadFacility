@@ -18,7 +18,7 @@ public sealed class PlanDrawing
 
     public List<Mark> Marks { get; } = [];
     public Area Bounds { get; }
-    /// <summary>How far the plan of each storey is moved to the right.</summary>
+    /// <summary>How far the plan of each storey is moved, so that they lie side by side in rows.</summary>
     public Vector2[] Shifts { get; }
 
     public PlanDrawing(Plan plan, bool props = true)
@@ -27,14 +27,28 @@ public sealed class PlanDrawing
         int[] order = [.. Enumerable.Range(1, plan.Lowest), 0];
         var frames = order.ToDictionary(l => l, l => l == 0 ? Around(plan.Buildings.Select(b => b.Outer).Append(plan.Signs[0].Foot)).Grow(6) : Around(plan.Rooms.Where(r => r.Reaches(l)).Select(r => r.Bounds.Metres)).Grow(3));
         Shifts = new Vector2[order.Length];
-        float right = frames[1].X0, top = frames.Values.Min(f => f.Z0), bottom = frames.Values.Max(f => f.Z1);
-        foreach (int l in order) { Shifts[l] = new(right - frames[l].X0, 0); right += frames[l].Width + 3; }
-        Area below = frames[1];
-        Bounds = new(below.X0 - 1, top - 4, right - 2, bottom + 4);
+        // Within a row all lifts lie on one line. The number of columns is the one that shows everything largest in a window of 4:3.
+        const float gap = 3, title = 5, shape = 4 / 3f;
+        List<(int[] Levels, float Top, float Bottom)> Rows(int columns) => [.. order.Chunk(columns).Select(row => (row, row.Min(l => frames[l].Z0), row.Max(l => frames[l].Z1)))];
+        float Width(int[] row) => row.Sum(l => frames[l].Width + gap) - gap;
+        float Needs(int columns) { var all = Rows(columns); return MathF.Max(all.Max(r => Width(r.Levels)) / shape, all.Sum(r => r.Bottom - r.Top + title)); }
+        var rows = Rows(Enumerable.Range(1, order.Length).MinBy(Needs));
+        var (left, above) = (frames[1].X0, rows[0].Top);
+        float down = above;
+        var ends = new Dictionary<int, (float Top, float Bottom)>();
+        foreach (var (levels, first, last) in rows)
+        {
+            float right = left;
+            foreach (int l in levels) { Shifts[l] = new(right - frames[l].X0, down - first); ends[l] = (first, last); right += frames[l].Width + gap; }
+            down += last - first + title;
+        }
+        float bottom = down - title;
+        Bounds = new(left - 1, above - 4, left + rows.Max(r => Width(r.Levels)) + 1, bottom + 4);
         foreach (int l in order)
         {
             var f = frames[l];
-            Box(new(f.X0, top, f.X1, bottom), l == 0 ? Grass : Rock, Shifts[l]);
+            float top = ends[l].Top;
+            Box(new(f.X0, top, f.X1, ends[l].Bottom), l == 0 ? Grass : Rock, Shifts[l]);
             string name = l == 0 ? "On the ground" : string.Create(CultureInfo.InvariantCulture, $"Floor {l}, {plan.Recipe.FloorDepth + (l - 1) * Planner.Storey:0.#} m below the ground");
             Text(new Vector2(f.Middle.X, top - 1.6f) + Shifts[l], name, 1.7f);
             if (l == 0) foreach (var b in plan.Buildings) Box(b.Outer, Ink, Shifts[0]);
@@ -48,7 +62,7 @@ public sealed class PlanDrawing
             Marks.Add(new(Circle(s.Foot.Middle, 0.45f), null, Alarm, 0.15f, Dashed: true));
         }
         // Ten metres, and where north is.
-        var corner = new Vector2(below.X0 + 1, bottom + 1.6f);
+        var corner = new Vector2(left + 1, bottom + 1.6f);
         for (int i = 0; i < 2; i++) Box(new(corner.X + i * 5, corner.Y - 0.25f, corner.X + i * 5 + 5, corner.Y + 0.25f), i == 0 ? Ink : "#FFFFFF", default, Ink);
         Text(corner + new Vector2(12, 0.35f), "10 m", 1);
         Text(corner + new Vector2(22, 0.35f), $"seed {plan.Recipe.Seed}", 1);
@@ -128,7 +142,7 @@ public sealed class PlanDrawing
     public static string Words(string id) => char.ToUpperInvariant(id[0]) + id[1..].Replace('_', ' ');
     private static Area Around(IEnumerable<Area> all) { var l = all.ToList(); return new(l.Min(a => a.X0), l.Min(a => a.Z0), l.Max(a => a.X1), l.Max(a => a.Z1)); }
     private static Vector2[] Corners(Area a, Vector2 shift) => [new Vector2(a.X0, a.Z0) + shift, new Vector2(a.X1, a.Z0) + shift, new Vector2(a.X1, a.Z1) + shift, new Vector2(a.X0, a.Z1) + shift];
-    private static Vector2[] Outline(Room r, Vector2 shift) => [.. r.Edges.Select(e => e.From + shift)];
+    public static Vector2[] Outline(Room r, Vector2 shift) => [.. r.Edges.Select(e => e.From + shift)];
     private static Vector2[] Circle(Vector2 at, float radius) => [.. Enumerable.Range(0, 24).Select(i => at + new Vector2(Geo.Cos(i * Geo.Pi / 12), Geo.Sin(i * Geo.Pi / 12)) * radius)];
     private void Box(Area a, string? fill, Vector2 shift, string? line = null) => Marks.Add(new(Corners(a, shift), fill, line, line is null ? 0 : 0.1f));
     private void Line(Vector2 a, Vector2 b, string color, float width, Vector2 shift) => Marks.Add(new([a + shift, b + shift], null, color, width, false));

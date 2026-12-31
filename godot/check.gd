@@ -6,6 +6,7 @@ extends Node3D
 ##   With pictures, in a window:              godot --path godot --fixed-fps 60 -- --pictures [name]
 
 const SPEED := 3.5
+const NONE := 4095 # no room, or no way
 const WAYS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]
 
 var failures := 0
@@ -130,7 +131,7 @@ func _read_map(id: String) -> void:
 	levels.clear()
 	links.clear()
 	var f := FileAccess.open("res://stations/%s.walk.bin" % id, FileAccess.READ)
-	_expect(f.get_buffer(4).get_string_from_ascii() == "BFWM" and f.get_32() == 1, id + ": the walking map has another format")
+	_expect(f.get_buffer(4).get_string_from_ascii() == "BFWM" and f.get_32() == 2, id + ": the walking map has another format")
 	_expect(f.get_float() == 0.5, id + ": the squares have another size")
 	var many := f.get_32()
 	var climbs := f.get_32()
@@ -159,6 +160,9 @@ func _square(s: Vector3i) -> int:
 	return -1 if l.squares.decode_s16(at) == -32768 else at
 
 func _byte(s: Vector3i, i: int) -> int: return levels[s.x].squares[_square(s) + i]
+## The number of the room and of the way, twelve bits each. The upper four are in the last byte.
+func _room(s: Vector3i) -> int: return _byte(s, 2) | (_byte(s, 7) & 15) << 8
+func _way(s: Vector3i) -> int: return _byte(s, 3) | (_byte(s, 7) >> 4) << 8
 func _point(s: Vector3i) -> Vector3: return Vector3(s.y * 0.5, levels[s.x].squares.decode_s16(_square(s)) / 100.0, s.z * 0.5)
 
 func _beside(s: Vector3i, way: int) -> Vector3i:
@@ -201,10 +205,10 @@ func _path(from: Vector3i, goal: Callable, power: bool) -> Array:
 			if not open & 1 << way: continue
 			var to := _beside(at, way)
 			if to.x < 0 or came.has(to): continue
-			var door := _byte(to, 3)
-			if not power and door != 255 and door != _byte(at, 3):
+			var door := _way(to)
+			if not power and door != NONE and door != _way(at):
 				var w: Dictionary = data.ways[door]
-				if w.has("circuit") and w.kind != "landing" and w.get("opensByHandFrom", "") != (data.rooms[_byte(at, 2)].id if _byte(at, 2) != 255 else ""): continue
+				if w.has("circuit") and w.kind != "landing" and w.get("opensByHandFrom", "") != (data.rooms[_room(at)].id if _room(at) != NONE else ""): continue
 			came[to] = [at, null]
 			queue.append(to)
 		for l in links:
@@ -227,11 +231,11 @@ func _tour(id: String) -> void:
 	for o: Dictionary in data.rooms: if o.kind != "shaft": todo[int(o.index)] = o.id
 	var all := todo.size()
 	while todo.size() > 0:
-		var wanted := func(s: Vector3i) -> bool: return todo.has(_byte(s, 2)) and _byte(s, 3) == 255
+		var wanted := func(s: Vector3i) -> bool: return todo.has(_room(s)) and _way(s) == NONE
 		if not await _go(id, wanted, true, todo): return
 	# From the prize out again, with the power gone.
 	var prize: int = data.rooms.filter(func(o: Dictionary) -> bool: return "prize" in o.roles)[0].index
-	if not await _go(id, func(s: Vector3i) -> bool: return _byte(s, 2) == prize and _byte(s, 3) == 255, true, {}): return
+	if not await _go(id, func(s: Vector3i) -> bool: return _room(s) == prize and _way(s) == NONE, true, {}): return
 	var hut: Dictionary = data.ways.filter(func(w: Dictionary) -> bool: return w.kind == "entrance" and "ladder_hut" in w.between)[0]
 	var outside := _vector(hut.at) + _vector(hut.facing) * 2
 	if not await _go(id, func(s: Vector3i) -> bool: return Vector2(_point(s).x - outside.x, _point(s).z - outside.z).length() < 0.6 and s.x == 0, false, {}): return
@@ -275,7 +279,7 @@ func _go(id: String, goal: Callable, power: bool, todo: Dictionary) -> bool:
 			if not _expect(arrived, "%s: stuck at %s on the way to %s" % [id, _feet(), p]): return false
 		elif leg[1].way.kind == "lift": await _ride(p.y)
 		elif not await _climb(id, leg[1].way, to == leg[1].top): return false
-		if _byte(to, 2) != 255: todo.erase(_byte(to, 2))
+		if _room(to) != NONE: todo.erase(_room(to))
 		at = to
 	return true
 
@@ -283,8 +287,8 @@ func _car() -> Node3D: return model.find_child("lift_a_car", true, false)
 
 ## Calls the car, if it is somewhere else.
 func _lift_for(to: Vector3i) -> void:
-	var door := _byte(to, 3)
-	if door == 255 or data.ways[door].kind != "landing": return
+	var door := _way(to)
+	if door == NONE or data.ways[door].kind != "landing": return
 	var stop := _stop(_point(to).y)
 	_car().position.y += _stops()[stop] - _stops()[lift_stop]
 	lift_stop = stop

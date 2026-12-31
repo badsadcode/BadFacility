@@ -16,17 +16,19 @@ public sealed record Body(string Name, float Width, float Height, float Crouched
 /// </summary>
 public sealed record Recipe
 {
-    public const string ToolVersion = "0.2.0";
+    public const string ToolVersion = "0.3.0";
 
     public string Name { get; init; } = "";
     public string Version { get; init; } = ToolVersion;
     public ulong Seed { get; init; } = 1;
     public string Purpose { get; init; } = "laboratory";
     public string Parts { get; init; } = "underground";
+    /// <summary>How much there is on each storey: small, medium with about one and a half times the rooms, or large with about twice as many.</summary>
     public string Size { get; init; } = "small";
+    public static readonly string[] Sizes = ["small", "medium", "large"];
     /// <summary>Floor area above ground compared with below. Kept for the surface half; nothing reads it yet.</summary>
     public float Share { get; init; } = 0.15f;
-    /// <summary>How many storeys below ground, 1 to 3. The small station is the first; below it lie the big halls and warehouses.</summary>
+    /// <summary>How many storeys below ground, 1 to 6. The small station is the first; below it lie the big halls and warehouses.</summary>
     public int Depth { get; init; } = 2;
     /// <summary>How deep the first floor lies, in metres. A hall 9 m high needs at least 12.</summary>
     public float FloorDepth { get; init; } = 14;
@@ -41,10 +43,15 @@ public sealed record Recipe
     public float Loops { get; init; } = 0.4f;
     /// <summary>How often rooms and corridors leave the right angle: octagons and diagonal stretches. At 0 nearly everything is square.</summary>
     public float Angles { get; init; } = 0.6f;
+    /// <summary>Rooms that stay where they are and as they are, whatever the seed says about the rest.</summary>
+    public RoomLock[] Locks { get; init; } = [];
+    /// <summary>Doors and corridors that stay because all their rooms are locked.</summary>
+    public KeptWays[] Ways { get; init; } = [];
     public Body Person { get; init; } = new("person", 0.70f, 1.86f, 1.2f);
     public Body[] Enemies { get; init; } = [new("swarm", 1.95f, 1.3f), new("walker", 1.2f, 2.2f)];
 
     public static readonly string[] Conditions = ["abandoned", "working"];
+    public const int MostDepth = 6;
     [JsonIgnore] public bool Works => Condition == "working";
     /// <summary>The damage one sees.</summary>
     [JsonIgnore] public float Wear => Works ? Damage * 0.33f : Damage;
@@ -61,10 +68,10 @@ public sealed record Recipe
         }
         Only("purpose", Purpose, [.. Core.Purpose.All.Select(p => p.Id)], "mine_head data_centre prison storage black_site");
         Only("parts", Parts, ["underground"], "surface both");
-        Only("size", Size, ["small"], "medium large");
+        Only("size", Size, Sizes, "");
         Only("condition", Condition, Conditions, "wrecked burnt overgrown");
         Core.Style.Get(Style);
-        if (Depth is < 1 or > 3) throw new ArgumentException("depth goes from 1 to 3 storeys.");
+        if (Depth is < 1 or > MostDepth) throw new ArgumentException($"depth goes from 1 to {MostDepth} storeys.");
         void Range(string setting, float value, float min, float max) { if (!(value >= min && value <= max)) throw new ArgumentException($"{setting} goes from {min} to {max}."); }
         Range("floorDepth", FloorDepth, 12, 15);
         Range("damage", Damage, 0, 1);
@@ -76,14 +83,100 @@ public sealed record Recipe
         Range("person.height", Person.Height, 1, 2.2f);
         if (Person.Crouched > 0) Range("person.crouched", Person.Crouched, 0.5f, Person.Height);
         if (OwnerColor.Length != 7 || OwnerColor[0] != '#' || !OwnerColor.Skip(1).All(char.IsAsciiHexDigit)) throw new ArgumentException("ownerColor is written like #C8641E.");
+        CheckLocks();
         if (Enemies.Select(e => e.Name).Append(Person.Name).GroupBy(n => n).Any(g => g.Count() > 1)) throw new ArgumentException("Two bodies have the same name.");
         return this;
+    }
+
+    private void CheckLocks()
+    {
+        if (Ways.FirstOrDefault(w => !w.Rooms.All(id => Locks.Any(l => l.Room == id))) is { } loose) throw new ArgumentException($"A way between {string.Join(", ", loose.Rooms)} can only be kept while all of them are locked.");
+        foreach (var w in Ways) w.Check();
+        if (Locks.Length == 0) return;
+        var purpose = Core.Purpose.Get(Purpose);
+        var rooms = purpose.Lockable(Size, Depth).ToDictionary(r => r.Id);
+        foreach (var l in Locks)
+        {
+            if (!rooms.ContainsKey(l.Room)) throw new ArgumentException($"There is no room '{l.Room}' to lock in this kind of station. Shafts, stairs, corridors and vents cannot be locked.");
+            l.Check();
+        }
+        if (Locks.GroupBy(l => l.Room).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ArgumentException($"'{twice.Key}' is locked twice.");
+        bool Has(string id) => Locks.Any(l => l.Room == id);
+        if (Has("control_room") && !Has("generator_hall")) throw new ArgumentException("control_room can only be locked together with generator_hall, because its window looks into it.");
+        if (Locks.Count(l => rooms[l.Room].Span == 2) > 1) throw new ArgumentException("There is only one round hall, so only one can be locked.");
+        foreach (var a in Locks) foreach (var b in Locks)
+        {
+            if (string.CompareOrdinal(a.Room, b.Room) >= 0 || !a.Bounds.Grow(1).Touches(b.Bounds)) continue;
+            var (p, q) = (rooms[a.Room], rooms[b.Room]);
+            if (p.Level > q.Level - q.Span && q.Level > p.Level - p.Span) throw new ArgumentException($"The locked rooms '{a.Room}' and '{b.Room}' are in each other's way.");
+        }
+    }
+
+    /// <summary>Locks a room of the station that this recipe gives. That station stays as it is; the lock counts from the next change on.</summary>
+    public Recipe Lock(Plan plan, string id)
+    {
+        // The window of the control room looks into the hall, so one cannot stay without the other.
+        var recipe = id == "control_room" ? Lock(plan, "generator_hall") : this;
+        int at = Array.FindIndex(recipe.Locks, l => l.Room == id);
+        if (at < 0) recipe = recipe with { Locks = [.. recipe.Locks, RoomLock.Of(plan.Room(id)) with { State = LockState.New }] };
+        else if (recipe.Locks[at].State == LockState.Released) recipe = recipe.With(at, LockState.Held);
+        else return recipe;
+        // What joins it to the others that are locked stays too.
+        var ways = recipe.Ways.ToList();
+        foreach (var w in KeptWays.In(plan, recipe.Keeps))
+        {
+            int known = ways.FindIndex(k => k.Mark == w.Mark);
+            if (known < 0) ways.Add(w with { State = LockState.New });
+            else if (ways[known].State == LockState.Released) ways[known] = ways[known] with { State = LockState.Held };
+        }
+        return recipe with { Ways = [.. ways] };
+    }
+
+    /// <summary>Unlocks a room. This too leaves the station as it is until the next change.</summary>
+    public Recipe Unlock(string id)
+    {
+        var recipe = id == "generator_hall" ? Unlock("control_room") : this;
+        int at = Array.FindIndex(recipe.Locks, l => l.Room == id);
+        if (at < 0) return recipe;
+        recipe = recipe with { Ways = [.. recipe.Ways.Where(w => w.State != LockState.New || !w.Rooms.Contains(id)).Select(w => w.Rooms.Contains(id) ? w with { State = LockState.Released } : w)] };
+        return recipe.Locks[at].State == LockState.New ? recipe with { Locks = [.. recipe.Locks.Where(l => l.Room != id)] } : recipe.With(at, LockState.Released);
+    }
+
+    private Recipe With(int at, LockState state) => this with { Locks = [.. Locks.Select((l, i) => i == at ? l with { State = state } : l)] };
+
+    /// <summary>Whether a room stays when something changes.</summary>
+    public bool Keeps(string id) => Locks.Any(l => l.Room == id && l.State != LockState.Released);
+
+    /// <summary>
+    /// To be called after every change by hand. If the walls move anyway, locks that were waiting begin to count, those that were released
+    /// go, and so do those whose room does not exist with the new settings.
+    /// </summary>
+    public Recipe After(Recipe before)
+    {
+        bool moved = (Seed, Purpose, Size, Depth, Angles, Loops) != (before.Seed, before.Purpose, before.Size, before.Depth, before.Angles, before.Loops);
+        if (!moved || Locks.Length == 0) return this;
+        var rooms = Core.Purpose.All.FirstOrDefault(p => p.Id == Purpose)?.Lockable(Size, Depth).Select(r => r.Id).ToHashSet() ?? [];
+        rooms.IntersectWith(Locks.Where(l => l.State != LockState.Released).Select(l => l.Room));
+        return this with
+        {
+            Locks = [.. Locks.Where(l => rooms.Contains(l.Room)).Select(l => l with { State = LockState.Held })],
+            Ways = [.. Ways.Where(w => w.State != LockState.Released && w.Rooms.All(rooms.Contains)).Select(w => w with { State = LockState.Held })],
+        };
+    }
+
+    /// <summary>Whether another recipe gives the same place, apart from its name and from locks that do not count yet.</summary>
+    public bool SamePlace(Recipe other)
+    {
+        static IEnumerable<RoomLock> Rooms(Recipe r) => r.Locks.Where(l => l.State != LockState.New).Select(l => l with { State = LockState.Held });
+        static IEnumerable<KeptWays> Between(Recipe r) => r.Ways.Where(w => w.State != LockState.New).Select(w => w with { State = LockState.Held });
+        return this with { Name = "", Locks = other.Locks, Ways = other.Ways } == other with { Name = "" } && Rooms(this).SequenceEqual(Rooms(other)) && Between(this).SequenceEqual(Between(other));
     }
 
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, NewLine = "\n",
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
     };
 
     public string ToJson() => JsonSerializer.Serialize(this, Options) + "\n";

@@ -112,7 +112,7 @@ public sealed class StationTests
     }
 
     [Theory]
-    [InlineData("""{"depth":4}"""), InlineData("""{"floorDepth":40}"""), InlineData("""{"ownerColor":"red"}"""), InlineData("""{"purpose":"bakery"}"""), InlineData("""{"condition":"burnt"}""")]
+    [InlineData("""{"depth":7}"""), InlineData("""{"floorDepth":40}"""), InlineData("""{"ownerColor":"red"}"""), InlineData("""{"purpose":"bakery"}"""), InlineData("""{"condition":"burnt"}""")]
     public void A_recipe_it_cannot_build_is_refused(string json) => Assert.ThrowsAny<Exception>(() => Recipe.FromJson(json));
 
     [Fact]

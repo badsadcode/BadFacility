@@ -52,5 +52,32 @@ public sealed record Purpose(string Id, string About, RoomWish Prize, RoomWish[]
             [Workshop, Pumps, Servers, Archive, Barracks, new("battery_room", "energy", (11, 14), (13, 18))]),
     ];
 
+    /// <summary>
+    /// The rooms that can be locked. Shafts, stairs, corridors and vents are not among them: they are what joins the rooms, so they have to
+    /// be free to change.
+    /// </summary>
+    public IEnumerable<(string Id, string Job, int Level, int Span)> Lockable(string size, int depth)
+    {
+        // Only larger stations have the same kind of room twice on a storey.
+        IEnumerable<(string, string, int, int)> All(string job, int level) => Ids(job, level).Take(size == "small" ? 1 : MostAlike).Select(id => (id, job, level, 1));
+        var rooms = Extras.Concat(Sides).Select(w => w.Job).Distinct().ToList();
+        foreach (string job in new[] { "lift_lobby", "guard_post", "generator_hall", "control_room", "shaft_room", "store", Prize.Job }) yield return (job, job, 1, 1);
+        foreach (string job in rooms) foreach (var r in All(job, 1)) yield return r;
+        for (int level = 2; level <= depth; level++)
+        {
+            yield return ($"lift_lobby_{level}", "lift_lobby", level, 1);
+            foreach (string job in rooms.Concat([Hall.Job, Racks.Job])) foreach (var r in All(job, level)) yield return r;
+            yield return ($"{Round.Job}_{level}", Round.Job, level, 2);
+        }
+    }
+
+    private const int MostAlike = 8;
+    /// <summary>The ids of rooms of one kind on one storey: barracks_2, barracks_2_b, barracks_2_c. On the first floor there is no number.</summary>
+    public static IEnumerable<string> Ids(string job, int level)
+    {
+        string first = level == 1 ? job : $"{job}_{level}";
+        return Enumerable.Range(0, MostAlike).Select(i => i == 0 ? first : $"{first}_{(char)('a' + i)}");
+    }
+
     public static Purpose Get(string id) => All.FirstOrDefault(p => p.Id == id) ?? throw new ArgumentException($"There is no purpose '{id}'. There is: {string.Join(", ", All.Select(p => p.Id))}.");
 }

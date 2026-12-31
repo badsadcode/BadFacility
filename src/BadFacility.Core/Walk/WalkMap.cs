@@ -212,23 +212,28 @@ public sealed class WalkMap
         return null;
     }
 
+    /// <summary>What the file says instead of the number of a room or a way where there is none.</summary>
+    private const int None = 4095;
+
     /// <summary>name.walk.bin, little-endian. docs/format.md describes it.</summary>
     public byte[] ToBytes()
     {
         using var stream = new MemoryStream();
         using var w = new BinaryWriter(stream);
-        w.Write("BFWM"u8); w.Write(1); w.Write(Compass.Square); w.Write(Levels.Count); w.Write(Links.Count);
+        w.Write("BFWM"u8); w.Write(2); w.Write(Compass.Square); w.Write(Levels.Count); w.Write(Links.Count);
         foreach (var l in Levels) { w.Write(l.From); w.Write(l.To); w.Write(l.X0); w.Write(l.Z0); w.Write(l.Nx); w.Write(l.Nz); }
         foreach (var level in Levels) foreach (var square in level.Squares)
         {
-            if (square is not { } s) { w.Write(short.MinValue); w.Write((byte)255); w.Write((byte)255); w.Write(0); continue; }
+            if (square is not { } s) { w.Write(short.MinValue); w.Write((byte)255); w.Write((byte)255); w.Write((ushort)0); w.Write((byte)0); w.Write((byte)255); continue; }
+            // Twelve bits each, because a large and deep station has more than 255 ways.
+            int room = s.Room < 0 ? None : s.Room, opening = s.Way < 0 ? None : s.Way;
             w.Write((short)MathF.Round(s.Y * 100));
-            w.Write((byte)(s.Room < 0 ? 255 : s.Room));
-            w.Write((byte)(s.Way < 0 ? 255 : s.Way));
+            w.Write((byte)(room & 255));
+            w.Write((byte)(opening & 255));
             w.Write((byte)MathF.Floor(s.Width * 20 + 0.01f)); // twentieths of a metre, rounded down
             w.Write((byte)MathF.Floor(s.Head * 20 + 0.01f));
             w.Write((byte)(s.Open | (s.Crouch ? 16 : 0)));
-            w.Write((byte)0);
+            w.Write((byte)(room >> 8 | opening >> 8 << 4));
         }
         foreach (var l in Links)
         {

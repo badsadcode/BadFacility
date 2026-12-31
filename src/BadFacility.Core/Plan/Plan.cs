@@ -138,7 +138,7 @@ public sealed class Plan(Recipe recipe)
 /// <param name="Id">Short and fixed, so that the survey can count.</param>
 public sealed record Check(string Id, string Rule, bool Passed, string Detail);
 
-public sealed class NoLayoutException(ulong seed, IReadOnlyDictionary<string, int> why) : Exception($"Seed {seed} found no layout: {string.Join(", ", why.OrderByDescending(w => w.Value).Take(4).Select(w => $"{w.Key} {w.Value}x"))}")
+public sealed class NoLayoutException(ulong seed, IReadOnlyDictionary<string, int> why, int locks = 0) : Exception($"Seed {seed} found no layout{(locks > 0 ? $" around {locks} locked rooms. Try another seed or unlock one. What went wrong" : "")}: {string.Join(", ", why.OrderByDescending(w => w.Value).Take(4).Select(w => $"{w.Key} {w.Value}x"))}")
 {
     public IReadOnlyDictionary<string, int> Why { get; } = why;
 }

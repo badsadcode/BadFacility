@@ -63,6 +63,12 @@ public static class PlanProof
         }
         Say("enemies", "Each enemy has two routes to the hall", stuck.Count == 0, stuck.Count == 0 ? string.Join(", ", plan.Recipe.Enemies.Select(e => $"{e.Name} {Routes(plan, hall, e)}")) : string.Join(", ", stuck));
 
+        // The planner may only build around locked rooms, never move them. Storeys that are not planned yet cannot have theirs.
+        var there = Purpose.Get(plan.Recipe.Purpose).Lockable(plan.Recipe.Size, plan.Lowest).Select(r => r.Id).ToHashSet();
+        var locks = plan.Recipe.Locks.Where(l => l.State != LockState.New && there.Contains(l.Room)).ToList();
+        var moved = locks.Where(l => !plan.Rooms.Any(r => r.Id == l.Room && l.Matches(r))).Select(l => l.Room).ToList();
+        if (locks.Count > 0) Say("locks", "Locked rooms are where and as they were", moved.Count == 0, moved.Count == 0 ? $"{locks.Count} locked" : string.Join(", ", moved));
+
         float sight = Sight.Longest(plan, LongestSight);
         Say("sight", $"No line of sight over {LongestSight} m", sight <= LongestSight, sight <= LongestSight ? $"{sight:0} m" : $"at least {sight:0} m");
 

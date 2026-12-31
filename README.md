@@ -1,10 +1,10 @@
 # BadFacility
 
-Makes underground stations from a seed, with the lift house, ladder hut and exhaust stack that stand above them: one to three storeys, a generator hall,
+Makes underground stations from a seed, with the lift house, ladder hut and exhaust stack that stand above them: one to six storeys, small, medium or large, a generator hall,
 big staircases, open halls, halls full of racks, and a round hall two storeys high with a balcony and a machine in its middle. Rooms can be octagons and
 corridors diagonal. A game gets glTF models, collision, a walking map and the plan as data.
 
-A Bad Ideas Works tool. This is version 0.2 of [the design](docs/design.md).
+A Bad Ideas Works tool. This is version 0.3 of [the design](docs/design.md).
 
 | Purpose | Its prize | In its round hall |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ A Bad Ideas Works tool. This is version 0.2 of [the design](docs/design.md).
 | `shelter` | Seed vault | A water tank |
 | `power_station` | Switch room | A reactor |
 
-There are three styles, `industrial`, `bunker` and `clean`, and two conditions: `abandoned` begins in emergency light, in a `working` station the generator runs.
+A storey has 6 to 10 rooms in a small station, about one and a half times as many in a medium one and twice as many in a large one. There are three styles, `industrial`, `bunker` and `clean`, and two conditions: `abandoned` begins in emergency light, in a `working` station the generator runs.
 
 ## Running it
 
@@ -23,7 +23,10 @@ It needs the .NET 10 SDK and Windows with OpenGL 3.3.
 dotnet run -c Release --project src/BadFacility.App
 ```
 
-- **Floor plan:** double-click a room to stand in it. Double-click a ladder shaft to climb.
+- **Floor plan:** click a room to choose it, double-click to stand in it. Double-click a ladder shaft to climb.
+- **Locking:** choose a room on the floor plan and press Lock, or L. Shuffle then keeps its place, shape and contents and plans everything else anew. Doors and corridors between
+  locked rooms stay too. Furniture only moves where a new door needs the space. Shafts, stairs and corridors cannot be locked by themselves. The control room brings the
+  generator hall along, because its window looks into it. The more is locked, the more seeds find no way to fit the rest; Shuffle then tries up to four others.
 - **Cut open, All storeys, Outside:** drag to turn, right-drag to move, wheel to zoom.
 - **Walk:** W A S D, drag to look, E to use, Q to ride up, Shift to run, C to crouch. On a ladder W and S climb. The first ride down uses up the batteries. The generator
   brings light, lift and locked doors back; the ladders never need power.
@@ -33,11 +36,14 @@ The command line does the same without a window, `badfacility help` lists everyt
 ```
 dotnet run -c Release --project src/BadFacility.Cli -- make 3 out
 dotnet run -c Release --project src/BadFacility.Cli -- survey 1 200
+dotnet run -c Release --project src/BadFacility.Cli -- make my.recipe.json out --seed 8
 ```
+
+The last one keeps the rooms that are locked in the recipe. `survey 1 100 --lock 3` locks three rooms of each station, plans the rest anew and proves the result.
 
 ## Checks
 
-- Every station has to pass 17 rules (one of them, for heavy cargo, has nothing to check yet) before it can be exported, among them: a way out without power from every place, no gap in the collision, and a body of
+- Every station has to pass 17 rules, and one more if rooms are locked (one of them, for heavy cargo, has nothing to check yet) before it can be exported, among them: a way out without power from every place, no gap in the collision, and a body of
   0.70 x 1.86 m that walks into every room.
 - `dotnet test tests/BadFacility.Core.Tests -c Release`
 - In Godot 4.8, with the exported files only:
@@ -48,14 +54,25 @@ godot --path godot --headless --import
 godot --path godot --headless --fixed-fps 60
 ```
 
-Results of 2026-12-31 for version 0.2, over all purposes, styles and conditions, though not every combination of them: 600 stations with two storeys pass and
-differ, 1.5 to 1.8 s each on 32 threads; 160 with three storeys, 2.6 to 3.0 s each; 40 with one storey, 0.5 s each. In Godot, five stations with one to three storeys were walked through completely.
+Results of 2026-12-31 for version 0.3, over all purposes, styles and conditions, though not every combination of them, on 32 threads:
+
+| Stations | Passed | Time each |
+| --- | --- | --- |
+| 460 with two storeys, small to large | all | 1.0 to 2.9 s |
+| 70 with three storeys, medium and large | all | 3.0 to 4.1 s |
+| 30 with six storeys, small and large | all | up to 13.6 s, the longest 18.4 s |
+| 30 with one storey, large | all | 0.9 s |
+| 170 planned anew around three or five locked rooms | all | 2.6 to 4.0 s with the first plan, the longest 24.8 s |
+| 30 planned anew around all their rooms | 23, no layout found for the others | 4.3 s |
+
+Around three to five locked rooms, 68 to 78 % of the furniture in them stayed exactly where it was. The rest made way for new doors. In Godot, five stations with one to six
+storeys were walked through completely, the largest with 155 rooms.
 
 ## What is missing
 
 - **The surface base.** The plan has a place for it and dice of its own, but only lift house, ladder hut and stack are built.
-- Tools to change what was generated: choosing, moving or locking rooms by hand.
-- Sizes medium and large, more purposes, and the conditions wrecked, burnt and overgrown.
+- More tools to change what was generated: moving rooms, or swapping one for another. Rooms can be locked, corridors and stairs not by themselves.
+- More purposes, and the conditions wrecked, burnt and overgrown.
 - Curved tunnels, and round rooms other than the big hall.
 - In about one of five stations the lift ends at the first floor, on purpose.
 - Ramps, collapses, breakable walls, keys, decontamination, a way into BadCaves, heavy cargo.

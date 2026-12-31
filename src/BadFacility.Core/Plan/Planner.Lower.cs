@@ -27,37 +27,43 @@ public sealed partial class Planner
     private void Lower(int level, List<Room> from)
     {
         _level = level;
+        SettleLocked();
         // The lift comes first, because nothing may stand in front of its doors. All stops below lie on the same side of the car.
         int front = _plan.Ways.First(w => w.Kind == WayKind.Landing).Facing;
-        var lobby = level > _liftTo ? null : Attach(_plan.Room("lift_shaft"), NewRoom("lift_lobby", "entrance", 4.0f), (11, 14), (13, 19), WayKind.Landing, also: (_, way) => way == front);
+        var lobby = level > _liftTo ? null : Attach(_plan.Room("lift_shaft"), NewRoom("lift_lobby"), (11, 14), (13, 19), WayKind.Landing, also: (_, way) => way == front);
         var stairs = Staircase(level, from);
         _level = level;
         // Behind the stairs comes a big space, directly or after a corridor.
         var rooms = new List<Room>();
         var start = stairs;
-        if (_rng.Chance(0.35f)) rooms.Add(start = Attach(stairs, NewCorridor(3.8f), (11, 21), (MainCorridor, MainCorridor), WayKind.Open));
-        var kinds = level == _roundOn ? new List<Big> { Big.Round, _rng.Chance(0.5f) ? Big.Open : Big.Racks } : [Big.Open, Big.Racks];
+        bool Stays(Big kind) => Locked((kind switch { Big.Open => _purpose.Hall, Big.Racks => _purpose.Racks, _ => _purpose.Round }).Job);
+        var other = _rng.Chance(0.5f) ? Big.Open : Big.Racks;
+        if (Stays(Big.Open) || Stays(Big.Racks)) other = Stays(Big.Open) ? Big.Open : Big.Racks;
+        var kinds = level == _roundOn ? new List<Big> { Big.Round, other } : [Big.Open, Big.Racks];
         _rng.Shuffle(kinds);
+        // A locked hall gets a corridor that finds its way there. One that only runs straight ahead would end in the rock.
+        if (_rng.Chance(0.35f) && !Stays(kinds[0])) rooms.Add(start = Attach(stairs, NewCorridor(3.8f), (11, 21), (MainCorridor, MainCorridor), WayKind.Open));
         var first = Space(kinds[0], start);
         // Two big rooms side by side share a door; sometimes a corridor lies between them.
-        var between = _rng.Chance(0.45f) ? Attach(first, NewCorridor(3.8f), (9, 17), (MainCorridor, MainCorridor), WayKind.Door) : first;
+        var between = _rng.Chance(0.45f) && !Stays(kinds[1]) ? Attach(first, NewCorridor(3.8f), (9, 17), (MainCorridor, MainCorridor), WayKind.Door) : first;
         if (between != first) rooms.Add(between);
         var second = Space(kinds[1], between);
         rooms.AddRange([first, second]);
 
         var sides = _purpose.Sides.ToList();
         _rng.Shuffle(sides);
-        foreach (var wish in sides.Take(_rng.Whole(2, 3))) rooms.Add(Attach(_rng.Pick(rooms), wish));
+        foreach (var wish in LockedFirst(sides, _rng.Whole(2, 3))) rooms.Add(Attach(_rng.Pick(rooms), wish));
         if (lobby is not null)
         {
-            if (!JoinTo(lobby, rooms.Where(r => r.Kind == RoomKind.Room))) throw new Stuck("a corridor to the lift");
+            if (!Group(lobby).Contains(first) && !JoinTo(lobby, rooms.Where(r => r.Kind == RoomKind.Room))) throw new Stuck("a corridor to the lift");
             rooms.Add(lobby);
         }
-        if (_rng.Chance(_recipe.Loops)) { var (a, b) = (_rng.Pick(rooms), _rng.Pick(rooms)); if (a != b && a.Kind == RoomKind.Room && b.Kind == RoomKind.Room) Corridor(a, b, needed: false); }
+        if (_rng.Chance(_recipe.Loops)) { var (a, b) = (_rng.Pick(rooms), _rng.Pick(rooms)); if (a != b && a.Kind == RoomKind.Room && b.Kind == RoomKind.Room) Corridor(a, b); }
 
         LadderUp(level, stairs, rooms, from);
         if (new[] { first, second }.FirstOrDefault(r => r.Circular) is { } round) Ring(round, from);
         _level = level;
+        JoinLocked(rooms);
         _lowest = [.. rooms.Where(r => r.Kind == RoomKind.Room)];
     }
 
@@ -69,19 +75,19 @@ public sealed partial class Planner
         foreach (var r in _plan.Rooms.Where(r => r.Level > 1 && r.Kind == RoomKind.Room && r.Hole is null && !r.Circular && r.Job != "stairwell" && r.Roles.Count == 0).ToList()) Shape(r);
         foreach (var r in _plan.Rooms.Where(r => r.Roles.Contains("arena")))
         {
-            Bevel(r, _rng.Chance(_recipe.Angles) ? 1 / 3f : 0, Needs(r));
+            Bevel(r, 1 / 3f, Needs(r));
             if (_purpose.HallHolds == "turbines") Turbines(r); else Pillars(r);
         }
-        foreach (var r in _plan.Rooms.Where(r => r.Roles.Contains("storage"))) { Bevel(r, _rng.Chance(_recipe.Angles) ? 0.2f : 0, Needs(r)); Racks(r); }
+        foreach (var r in _plan.Rooms.Where(r => r.Roles.Contains("storage"))) { Bevel(r, 0.2f, Needs(r)); Racks(r); }
     }
 
-    private Room Space(Big kind, Room parent)
+    /// <param name="another">Whether it comes in addition to the two that every lower storey has.</param>
+    private Room Space(Big kind, Room parent, bool another = false)
     {
         if (kind == Big.Round) return RoundHall(parent);
         var wish = kind == Big.Open ? _purpose.Hall : _purpose.Racks;
         // A round wall has no space for a wide opening.
-        var room = Attach(parent, NewRoom(wish.Job, wish.Department, LowerHeight), wish.Along, wish.Across, kind == Big.Open ? WayKind.Open : WayKind.Door, wide: kind == Big.Open && parent.Kind == RoomKind.Room && !parent.Circular);
-        room.Roles.Add(kind == Big.Open ? "arena" : "storage");
+        var room = Attach(parent, NewRoom(wish.Job, another ? FreeId(wish.Job) : null), wish.Along, wish.Across, kind == Big.Open ? WayKind.Open : WayKind.Door, wide: kind == Big.Open && parent.Kind == RoomKind.Room && !parent.Circular);
         return room;
     }
 
@@ -89,25 +95,15 @@ public sealed partial class Planner
     private Room RoundHall(Room parent)
     {
         int level = _level;
-        var room = new Room(Named(_purpose.Round.Job, level), _purpose.Round.Job, _purpose.Round.Department, RoomKind.Room, FloorOf(level), RoundHeight) { Level = level, Span = 2, Circular = true };
-        Attach(parent, room, (33, 39), (1, 1), WayKind.Door, also: (r, _) => Free(r.Grow(1), level - 1));
-        room.Roles.Add("landmark");
+        var room = Attach(parent, NewRoom(_purpose.Round.Job), (33, 39), (1, 1), WayKind.Door, also: (r, _) => Free(r.Grow(1), level - 1));
         float height = _purpose.Machine switch { "tank" => 6.4f, "missile" => 11.6f, "cistern" => 7.2f, _ => 9.4f };
-        _plan.Fixtures.Add(new($"{room.Id}_{_purpose.Machine}", _purpose.Machine, room, Area.Around(room.Middle, _purpose.MachineWidth, _purpose.MachineWidth), height, _rng.Whole(0, 3)));
+        _plan.Fixtures.Add(new($"{room.Id}_{_purpose.Machine}", _purpose.Machine, room, Area.Around(room.Middle, _purpose.MachineWidth, _purpose.MachineWidth), height, Rng.For(room.Dice, "machine").Whole(0, 3)));
         return room;
     }
 
     /// <summary>A corridor to one of the nearest three rooms, because a long one seldom finds a way through.</summary>
-    private bool JoinTo(Room room, IEnumerable<Room> others, int longest = 90)
-    {
-        int ways = _plan.Ways.Count;
-        foreach (var other in others.OrderBy(o => Vector2.Distance(o.Middle, room.Middle)).Take(3).ToList())
-        {
-            Corridor(room, other, needed: false, longest);
-            if (_plan.Ways.Count > ways) return true;
-        }
-        return false;
-    }
+    private bool JoinTo(Room room, IEnumerable<Room> others, int longest = 90) =>
+        others.OrderBy(o => Vector2.Distance(o.Middle, room.Middle)).Take(3).ToList().Any(other => Corridor(room, other, longest));
 
     /// <summary>How far the straight inner edge of the balcony is from the middle of a round hall, on the four sides where the wall is flat too.</summary>
     public static float RingEdge(Room r) => r.Bounds.Metres.Width / 2 * (r.Radius - RingWidth) / r.Radius;
@@ -143,7 +139,20 @@ public sealed partial class Planner
         int across = _rng.Pick(new[] { 17, 19, 21, 23 });
         var candidates = from.ToList();
         _rng.Shuffle(candidates);
-        foreach (var parent in candidates)
+        // Where none of them has space beside it, a corridor leads to a place that has.
+        IEnumerable<Room> Parents()
+        {
+            foreach (var c in candidates) yield return c;
+            foreach (var c in candidates)
+            {
+                Room lane;
+                try { lane = Attach(c, NewCorridor(3.8f), (9, 25), (MainCorridor, MainCorridor), WayKind.Open); }
+                catch (Stuck) { continue; }
+                yield return lane;
+                yield break;
+            }
+        }
+        foreach (var parent in Parents())
         {
             var hall = new Room(Named("stairwell", level), "stairwell", "entrance", RoomKind.Room, FloorOf(level), Storey + 4) { Level = level, Span = 2 };
             try { Attach(parent, hall, (30, 30), (across, across), WayKind.Open, middle: true, also: (r, _) => Free(r.Grow(1), level)); }
@@ -241,13 +250,14 @@ public sealed partial class Planner
         const float deep = 1.3f, aisle = 3.0f, margin = 2.6f, bay = 2.7f;
         var b = r.Bounds.Metres;
         var clear = Mouths(r);
+        var rng = Rng.For(r.Dice, "racks");
         bool alongX = b.Width >= b.Length;
         float length = alongX ? b.Width : b.Length, width = alongX ? b.Length : b.Width;
         int rows = (int)((width - 2 * margin + aisle) / (deep + aisle)), bays = (int)((length - 2 * margin - aisle) / 2 / bay), n = 0;
         float first = (width - rows * deep - (rows - 1) * aisle) / 2;
         for (int i = 0; i < rows; i++) for (int half = 0; half < 2; half++)
         {
-            if (_rng.Chance(0.12f)) continue; // somebody has cleared this one out
+            if (rng.Chance(0.12f)) continue; // somebody has cleared this one out
             float w0 = first + i * (deep + aisle), l0 = half == 0 ? length / 2 - aisle / 2 - bays * bay : length / 2 + aisle / 2;
             // A rack in front of a door gets shorter from its outer end.
             for (int k = bays; k > 0; k--)

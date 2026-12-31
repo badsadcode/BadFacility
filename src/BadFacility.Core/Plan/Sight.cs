@@ -26,6 +26,14 @@ public static class Sight
         return most;
     }
 
+    /// <summary>Whether a line longer than this goes through a room from this number on. Asked before anything stands in the rooms, so it is on the safe side.</summary>
+    internal static bool TooLong(Plan plan, int level, int first, float most)
+    {
+        bool found = false;
+        Lines(plan, level, line => found |= line[^1].To - line[0].From > most && line.Any(l => l.Room.Index >= first), stop: () => found);
+        return found;
+    }
+
     private static void Lines(Plan plan, int level, Action<List<(Room Room, float From, float To)>> found, bool blocked = false, Func<bool>? stop = null)
     {
         var owner = new Dictionary<(int, int), Room>();
@@ -40,6 +48,17 @@ public static class Sight
         }
         if (blocked) foreach (var a in plan.Fixtures.Where(f => f.Room.Level == level || f.Machine && f.Room.Reaches(level)).Select(f => f.Blocks).OfType<Area>())
             for (int x = Compass.SquareAt(a.X0); x <= Compass.SquareAt(a.X1); x++) for (int z = Compass.SquareAt(a.Z0); z <= Compass.SquareAt(a.Z1); z++) owner.Remove((x, z));
+        // As one array, because a proof asks for millions of squares: the number of the room there, or one of these two.
+        const int rock = -1, gap = -2;
+        var known = owner.Keys.Concat(gaps).ToList();
+        if (known.Count == 0) return;
+        int x0 = known.Min(s => s.Item1) - 1, z0 = known.Min(s => s.Item2) - 1, nx = known.Max(s => s.Item1) + 2 - x0, nz = known.Max(s => s.Item2) + 2 - z0;
+        var squares = new int[nx * nz];
+        Array.Fill(squares, rock);
+        foreach (var (x, z) in gaps) squares[(z - z0) * nx + x - x0] = gap;
+        foreach (var ((x, z), r) in owner) squares[(z - z0) * nx + x - x0] = r.Index;
+        List<(Room, float, float)> line = [];
+        List<(Room Room, float From, float To)> behind = [], before = [];
         foreach (var w in ways)
             for (int k = -3; k <= 3; k++)
             {
@@ -49,25 +68,29 @@ public static class Sight
                 {
                     float angle = (a + 0.5f) * Geo.Pi / Angles;
                     var way = new Vector2(Geo.Cos(angle), Geo.Sin(angle));
-                    var line = new List<(Room, float, float)>();
-                    float back = Walk(at, -way, out var behind), ahead = Walk(at, way, out var before);
+                    line.Clear();
+                    Walk(at, -way, behind);
+                    Walk(at, way, before);
                     for (int i = behind.Count - 1; i >= 0; i--) line.Add((behind[i].Room, -behind[i].To, -behind[i].From));
                     line.AddRange(before);
                     if (line.Count > 1) found(line);
                 }
             }
 
-        float Walk(Vector2 from, Vector2 way, out List<(Room Room, float From, float To)> rooms)
+        void Walk(Vector2 from, Vector2 way, List<(Room Room, float From, float To)> rooms)
         {
             const float step = 0.2f;
-            rooms = [];
-            float t = 0;
-            for (; ; t += step)
+            rooms.Clear();
+            int last = rock;
+            for (float t = 0; ; t += step)
             {
                 var p = from + way * t;
-                var square = (Compass.SquareAt(p.X), Compass.SquareAt(p.Y));
-                if (owner.TryGetValue(square, out var room)) { if (rooms.Count > 0 && rooms[^1].Room == room) rooms[^1] = (room, rooms[^1].From, t); else rooms.Add((room, t, t)); }
-                else if (!gaps.Contains(square)) return t;
+                // There is rock all around, so no line leaves the array.
+                int there = squares[(Compass.SquareAt(p.Y) - z0) * nx + Compass.SquareAt(p.X) - x0];
+                if (there == rock) return;
+                if (there == gap) continue;
+                if (there == last) rooms[^1] = rooms[^1] with { To = t }; else rooms.Add((plan.Rooms[there], t, t));
+                last = there;
             }
         }
     }

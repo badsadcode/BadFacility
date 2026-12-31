@@ -149,7 +149,7 @@ public static class WalkProof
                 else if (by.Climb.Lift)
                 {
                     visit.Ride(p.Y);
-                    if (!Until(() => !visit.CarMoves && MathF.Abs(visit.Feet.Y - p.Y) < 0.2f, 30, () => default, "in the lift")) return false;
+                    if (!Until(() => !visit.CarMoves && MathF.Abs(visit.Feet.Y - p.Y) < 0.2f, 30 + MathF.Abs(visit.Feet.Y - p.Y) / f.Plan.Lift.Speed, () => default, "in the lift")) return false;
                 }
                 else
                 {

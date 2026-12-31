@@ -70,6 +70,14 @@ public sealed class Rng(ulong seed)
     public int Whole(int min, int max) => min + Math.Min((int)(Next() * (max - min + 1)), max - min);
     public bool Chance(float share) => Next() < share;
     public T Pick<T>(IReadOnlyList<T> from) => from[Whole(0, from.Count - 1)];
+    /// <summary>
+    /// Picks one by lot, so that the choice stays the same when other candidates come or go. <paramref name="mark"/> tells them apart.
+    /// </summary>
+    public static T Steady<T>(ulong seed, string name, IEnumerable<T> from, Func<T, (int, int, int)> mark)
+    {
+        ulong key = Key(seed, name);
+        return from.MinBy(t => { var (a, b, c) = mark(t); return Mix(Mix(Mix(key ^ (uint)a) + (uint)b) + (uint)c); })!;
+    }
     public void Shuffle<T>(IList<T> list) { for (int i = list.Count - 1; i > 0; i--) { int j = Whole(0, i); (list[i], list[j]) = (list[j], list[i]); } }
 }
 

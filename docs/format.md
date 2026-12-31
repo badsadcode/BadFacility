@@ -18,6 +18,19 @@ in the manifest is **not** the time of the export: it is a fixed date that belon
 
 `gltf_validator` says `not_run`, because the Khronos validator isn't part of the tool.
 
+## name.recipe.json
+
+Every setting has a default, so `{ "seed": 7 }` is a recipe. `badfacility help` lists the choices. Two lists come from the app:
+
+| Key | Contents |
+| --- | --- |
+| `locks` | Rooms that stay. `room` is the id, `x`, `z`, `width` and `length` count squares of 0.5 m from the middle of the lift shaft. `corners`: what is cut off, as a triangle or a `notch`. `dice` decides what stands in the room, and `moved` lists what had to make way for a door |
+| `ways` | Doors and corridors that stay because all their `rooms` are locked. A door ends at a room, or at `#0`, `#1` for the corridors of the same entry |
+
+Both have a `state`. `held`: the station is planned around it. `new`: somebody has just locked it, so this station was made without it. `released`: somebody has just
+unlocked it, but this station was made with it. So the file always gives the station that was on the screen. With the next change that moves walls (`seed`, `purpose`, `size`, `depth`,
+`angles`, `loops`) the new ones count and the released ones go. In a file written by hand, leave `state` out.
+
 ## Nodes in the model
 
 | Node | Meaning |
@@ -68,7 +81,7 @@ Little-endian. Square number k has its **middle** at k × 0.5 m. The map was mea
 
 | Part | Contents |
 | --- | --- |
-| Head | `BFWM`, int version (1), float size of a square (0.5), int number of levels L, int number of links K |
+| Head | `BFWM`, int version (2), float size of a square (0.5), int number of levels L, int number of links K |
 | L times | float from, float to (heights), int x0, int z0, int nx, int nz |
 | For each level, nz × nx squares of 8 bytes, x fastest | See below |
 | K times | int number of the climb, counted among the ways of kind `lift` and `ladder`; int 1 for a lift; bottom as int level, x, z; top likewise; float width, float height of who fits |
@@ -76,12 +89,12 @@ Little-endian. Square number k has its **middle** at k × 0.5 m. The map was mea
 | Byte | Contents of a square |
 | --- | --- |
 | 0, 1 | short, height of the floor in centimetres. -32768: nobody can stand here, ignore the rest |
-| 2 | `index` of the room, 255 for none |
-| 3 | `index` of the way whose opening this is, 255 for none |
+| 2 | The lower 8 bits of the `index` of the room |
+| 3 | The lower 8 bits of the `index` of the way whose opening this is |
 | 4 | Free width here, in twentieths of a metre |
 | 5 | Free height here, in twentieths of a metre |
 | 6 | Bits 0 to 3: one can go to +X, +Z, -X, -Z. Bit 4: only crouching |
-| 7 | 0 |
+| 7 | The upper bits: 0 to 3 for the room, 4 to 7 for the way. All 12 bits set, 4095, means none |
 
 The neighbour of a square may lie on another level, on stairs for example: take the one whose height is nearest, at most 0.62 m away.
 Bytes 4 and 5 tell whether something larger than a person fits. The bits in byte 6 were measured for the person.
