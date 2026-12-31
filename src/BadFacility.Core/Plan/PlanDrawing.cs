@@ -66,6 +66,8 @@ public sealed class PlanDrawing
         }
         foreach (var f in plan.Fixtures.Where(f => rooms.Contains(f.Room) && f.Kind != "landing").OrderBy(f => f.Above + (f.Kind == "stairs" ? 0.1f : 0)))
         {
+            if (f.Kind == "ring") { Marks.Add(new([.. f.Room.Edges.Select(e => f.Room.Middle + (e.From - f.Room.Middle) * ((f.Room.Radius - Planner.RingWidth) / f.Room.Radius) + shift)], null, Steel, 0.12f, Dashed: true)); continue; }
+            if (f.Machine) { Marks.Add(new(Circle(f.Foot.Middle + shift, f.Foot.Width / 2), Steel, Ink, 0.1f)); continue; }
             if (f.Kind is "deck" or "slab") { Marks.Add(new(Corners(f.Foot, shift), null, Steel, 0.12f, Dashed: true)); continue; }
             Box(f.Foot, f.Kind switch { "generator" => Alarm, "stairs" => "#FFFFFF", "pillar" => Ink, _ => Steel }, shift, Ink);
             if (f.Kind != "stairs") continue;
@@ -86,7 +88,7 @@ public sealed class PlanDrawing
             string color = w.Circuit is not null ? Alarm : Ink;
             foreach (int side in new[] { -1, 1 }) Line(w.At + along * side * half * slid, w.At + along * side * half * (1 + slid), color, 0.2f, shift);
         }
-        foreach (var c in plan.Climbs.Where(c => c.Lift ? level < 2 : c.From.Level == level || c.To.Level == level))
+        foreach (var c in plan.Climbs.Where(c => c.Lift ? c.Shaft!.Reaches(level) : c.From.Level == level || c.To.Level == level))
         {
             Vector2 at = new(c.Bottom.X, c.Bottom.Z), along = Compass.Flat(c.Facing + 1), back = -Compass.Flat(c.Facing);
             if (c.Lift) { var b = c.Shaft!.Bounds.Metres.Grow(-0.3f); Marks.Add(new(Corners(b, shift), null, Steel, 0.12f)); Line(new(b.X0, b.Z0), new(b.X1, b.Z1), Steel, 0.12f, shift); Line(new(b.X1, b.Z0), new(b.X0, b.Z1), Steel, 0.12f, shift); continue; }
@@ -107,13 +109,15 @@ public sealed class PlanDrawing
     /// </summary>
     private static Vector2 LabelSpot(Plan plan, Room r, float wide, float high)
     {
-        var things = plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "slab")).Select(f => f.Foot).Concat(plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
+        var things = plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "slab" or "ring")).Select(f => f.Foot).Concat(plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
+        // A machine is dark, so rather a prop behind the name than that.
+        var machine = plan.Fixtures.FirstOrDefault(f => f.Room == r && f.Machine)?.Foot;
         if (r.Hole is { } hole) things.Add(hole.Bounds.Metres);
         float Trouble((int X, int Z) c)
         {
             Vector2 at = new(c.X * Compass.Square, c.Z * Compass.Square);
             var box = Area.Around(at + new Vector2(0, high * 0.1f), wide, high);
-            float bad = things.Count(t => t.Touches(box)) * 6 + Vector2.Distance(at, r.Middle) * 0.3f;
+            float bad = things.Count(t => t.Touches(box)) * 6 + Vector2.Distance(at, r.Middle) * 0.3f + (machine?.Touches(box) == true ? 30 : 0);
             foreach (float x in new[] { box.X0, at.X, box.X1 }) foreach (float z in new[] { box.Z0, box.Z1 }) if (!r.Holds(new(x, z))) bad += 5;
             return bad;
         }

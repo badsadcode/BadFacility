@@ -434,6 +434,15 @@ some of step 2 with it.
 Medium and large sizes, a ramp, a lift to every floor, and truly round halls. All departments, two more styles, breakable walls, collapses, keys, the breach into
 BadCaves. 
 
+**Built so far (0.2):**
+
+- [x] A lift to every floor, in about four of five stations. The rest keep their stairs and ladders for it.
+- [x] Round halls: one per station with two or more storeys, two storeys high, 16.5 to 19.5 m across, with a balcony. A door leads to it from the storey above where a
+  corridor finds a way, otherwise two ladders from below. A hall with doors on all sides has none; 34 of 60 had one.
+- [x] Four purposes, each with its own rooms, prize, big hall and machine. They are data in `Plan/Purpose.cs`.
+- [x] Two more styles, and the condition `working`.
+- [ ] Medium and large sizes, a ramp, collapses, breakable walls, keys, decontamination, the way into BadCaves.
+
 ### Step 3: the surface base
 
 The whole of section 7, `share` as a slider, `parts: surface` for bases without a basement. In the game these can replace the one outpost

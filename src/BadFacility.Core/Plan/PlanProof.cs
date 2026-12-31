@@ -24,7 +24,7 @@ public static class PlanProof
         foreach (var way in new[] { house, hut })
         {
             // Whoever rode down has used up the last of the power.
-            var dark = Reach(plan, way == house ? [house, plan.Lift.From] : [hut], person, power: false);
+            var dark = Reach(plan, way == house ? [house, plan.Arrival] : [hut], person, power: false);
             if (!dark.Contains(hall)) missed.Add($"{hall.Id} without power from {way.Id}");
             var lit = Reach(plan, dark, person, power: true);
             missed.AddRange(below.Where(r => !lit.Contains(r)).Select(r => $"{r.Id} from {way.Id}"));
@@ -40,7 +40,7 @@ public static class PlanProof
         Say("storeys", "Each lower storey has a second way up besides its stairs", caught.Count == 0, caught.Count > 0 ? string.Join(", ", caught) : plan.Lowest == 1 ? "one floor" : $"{plan.Lowest} floors");
 
         // A door may not hide what opens it.
-        var first = Reach(plan, [plan.Lift.From], person, power: false);
+        var first = Reach(plan, [plan.Arrival], person, power: false);
         var wrong = plan.Ways.Where(w => w.Circuit is { } c && w.Kind == WayKind.Door && !first.Contains(SourceOf(plan, c))).Select(w => w.Id).ToList();
         Say("keys", "Power comes before the doors that need it", wrong.Count == 0, wrong.Count == 0 ? $"{plan.Ways.Count(w => w.Circuit is not null && w.Kind == WayKind.Door)} door waits for the generator" : string.Join(", ", wrong));
 
@@ -96,7 +96,7 @@ public static class PlanProof
             foreach (var w in plan.WaysOf(r)) if (w.Other(r) is { } to && to != without && Passes(w, r, who, power) && seen.Add(to)) queue.Enqueue(to);
             foreach (var c in plan.Climbs)
             {
-                if (c.Lift && !power) continue;
+                if (c.Lift) { if (power && c.Stops.Any(s => s.Room == r)) foreach (var s in c.Stops) if (seen.Add(s.Room)) queue.Enqueue(s.Room); continue; }
                 if (c.From == r && seen.Add(c.To)) queue.Enqueue(c.To);
                 if (c.To == r && seen.Add(c.From)) queue.Enqueue(c.From);
             }

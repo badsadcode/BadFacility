@@ -83,15 +83,19 @@ public sealed record View(int Width, int Height, Vector3 Eye, Vector3 Target)
     {
         var map = f.Map;
         // A staircase shows best from its upper landing.
-        bool hall = room.Span > 1 && room.Kind == RoomKind.Room;
+        // So does a round hall from its balcony, if it has one.
+        bool hall = room.Job == "stairwell" || f.Plan.Fixtures.Any(x => x.Kind == "ring" && x.Room == room);
         var best = (Far: -1f, Eye: Vector3.Zero, Way: Vector3.UnitX);
         foreach (var spot in map.All.Where(s => map.At(s) is { } q && q.Room == room.Index && q.Way < 0 && q.Width > 0.9f && (MathF.Abs(q.Y - room.Floor) < 0.1f) != hall && (s.X + s.Z) % 2 == 0))
         {
             var eye = map.Point(spot) + Vector3.UnitY * 1.68f;
             if (hall)
             {
+                // Machines are higher than the balcony, but nobody can get up there, or down again.
+                if (eye.Y - 1.68f > room.Floor + Planner.Storey + 0.1f) continue;
                 var m = room.Bounds.Metres;
                 var over = new Vector3((m.X0 + m.X1) / 2 - eye.X, 0, (m.Z0 + m.Z1) / 2 - eye.Z);
+                if (over.Length() < 3) continue;
                 float score = over.Length() + (eye.Y - room.Floor) * 4;
                 if (score > best.Far) best = (score, eye, Vector3.Normalize(over));
                 continue;

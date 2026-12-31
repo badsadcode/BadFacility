@@ -16,7 +16,8 @@ var person: CharacterBody3D
 var capsule: CapsuleShape3D
 var levels: Array[Dictionary] = []
 var links: Array[Dictionary] = []
-var lift_at_top := true
+## Which stop the car stands at, counted from the top.
+var lift_stop := 0
 var walked := 0.0
 
 func _ready() -> void:
@@ -73,7 +74,7 @@ func _build(id: String) -> void:
 	_expect(model.find_children("*", "OmniLight3D", true, false).size() == emergency, id + " lost lamps")
 	var bodies := model.find_children("*", "StaticBody3D", true, false).size()
 	_expect(bodies > data.rooms.size(), "%s has only %d static bodies" % [id, bodies])
-	lift_at_top = true
+	lift_stop = 0
 
 	# Something solid where a game puts props.
 	for p: Dictionary in data.places:
@@ -272,7 +273,7 @@ func _go(id: String, goal: Callable, power: bool, todo: Dictionary) -> bool:
 					break
 				await _step(d.normalized() * minf(1, d.length() * 8))
 			if not _expect(arrived, "%s: stuck at %s on the way to %s" % [id, _feet(), p]): return false
-		elif leg[1].way.kind == "lift": await _ride(to == leg[1].top)
+		elif leg[1].way.kind == "lift": await _ride(p.y)
 		elif not await _climb(id, leg[1].way, to == leg[1].top): return false
 		if _byte(to, 2) != 255: todo.erase(_byte(to, 2))
 		at = to
@@ -280,28 +281,32 @@ func _go(id: String, goal: Callable, power: bool, todo: Dictionary) -> bool:
 
 func _car() -> Node3D: return model.find_child("lift_a_car", true, false)
 
-## Calls the car, if it is at the other end.
+## Calls the car, if it is somewhere else.
 func _lift_for(to: Vector3i) -> void:
 	var door := _byte(to, 3)
 	if door == 255 or data.ways[door].kind != "landing": return
-	var top: bool = to.x == 0
-	if top == lift_at_top: return
-	_car().position.y += _rise() * (1 if top else -1)
-	lift_at_top = top
+	var stop := _stop(_point(to).y)
+	_car().position.y += _stops()[stop] - _stops()[lift_stop]
+	lift_stop = stop
 
-func _rise() -> float:
-	var lift: Dictionary = data.ways.filter(func(w: Dictionary) -> bool: return w.kind == "lift")[0]
-	return lift.stops[0] - lift.stops[1]
+func _stops() -> Array: return data.ways.filter(func(w: Dictionary) -> bool: return w.kind == "lift")[0].stops
 
-func _ride(up: bool) -> void:
-	var left := _rise()
-	while left > 0:
-		var by := minf(left, 2.0 / 60) * (1 if up else -1)
+## The number of the stop nearest to a height.
+func _stop(height: float) -> int:
+	var best := 0
+	for i in _stops().size(): if absf(_stops()[i] - height) < absf(_stops()[best] - height): best = i
+	return best
+
+func _ride(height: float) -> void:
+	var stop := _stop(height)
+	var left: float = _stops()[stop] - _stops()[lift_stop]
+	while left != 0:
+		var by := clampf(left, -2.0 / 60, 2.0 / 60)
 		_car().position.y += by
 		person.global_position.y += by
-		left -= absf(by)
+		left -= by
 		await get_tree().physics_frame
-	lift_at_top = up
+	lift_stop = stop
 	for i in 5: await _step(Vector3.ZERO)
 
 ## Hangs half a metre in front of the ladder and moves along it. The body has to find free space all the way.
@@ -349,7 +354,7 @@ func _pictures(id: String) -> void:
 	stage.add_child(camera)
 	camera.current = true
 	for o: Dictionary in data.rooms:
-		if not o.job in ["generator_hall", "great_hall", "warehouse", "stairwell", "laboratory"]: continue
+		if not o.job in ["generator_hall", "stairwell"] and not o.roles.any(func(r: String) -> bool: return r in ["prize", "arena", "storage", "landmark"]): continue
 		var low := _vector(o.min)
 		var high := _vector(o.max)
 		camera.look_at_from_position(Vector3(low.x + 1.2, high.y - 1.5 if o.storeys > 1 else low.y + minf(high.y - low.y - 0.5, 3.0), low.z + 1.2), Vector3((low.x + high.x) / 2, low.y + 1, (low.z + high.z) / 2))

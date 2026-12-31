@@ -20,6 +20,14 @@ public sealed partial class Builder
                 case "slab": Slab(f); break;
                 case "pillar": Pillar(f); break;
                 case "rack": Rack(f); break;
+                case "ring": Balcony(f); break;
+                case "tank": Tank(f); break;
+                case "missile": Missile(f); break;
+                case "cistern": Cistern(f); break;
+                case "reactor": Reactor(f); break;
+                case "turbine": Turbine(f); break;
+                case "server": Server(f); break;
+                case "cell": CellOf(f); break;
             }
         Railings();
         foreach (var c in _plan.Climbs) if (c.Lift) LiftCar(c); else Ladder(c);
@@ -314,8 +322,11 @@ public sealed partial class Builder
         }
         // A light that comes on with the machine.
         Glow("generator_1_light", f.Room, P(0.3f, 1.62f, 1.34f), (g, at) => g.Box(Vector3.Min(P(0.24f, 1.56f, 1.32f), P(0.36f, 1.62f, 1.35f)) - at, Vector3.Max(P(0.24f, 1.56f, 1.32f), P(0.36f, 1.62f, 1.35f)) - at, Material.Glow, new(0.3f, 1, 0.4f)),
-            new("generator_1_light", f.Room, P(0.3f, 1.62f, 1.34f), d, "off", "main", "#5CFF7A", 4, 2));
+            new("generator_1_light", f.Room, P(0.3f, 1.62f, 1.34f), d, MainState, "main", "#5CFF7A", 4, 2));
     }
+
+    /// <summary>What a lamp on the circuit of the generator does when somebody arrives.</summary>
+    private string MainState => _plan.Recipe.Works ? "on" : "off";
 
     /// <summary>A part that is seen only while its lamp burns.</summary>
     private void Glow(string id, Room room, Vector3 at, Action<MeshBuilder, Vector3> draw, Lamp lamp)

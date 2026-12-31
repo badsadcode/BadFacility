@@ -1,0 +1,19 @@
+{
+  "name": "bunker",
+  "about": "Raw concrete with heavy ribs, olive paint, and yellowish lamps far apart",
+  "wall": {
+    "skirtingHeight": 0.12, "skirtingDepth": 0.03,
+    "dado": 1.0, "stripe": 0.10,
+    "panelWidth": 2.0,
+    "ribSpacing": 3.0, "ribWidth": 0.55, "ribDepth": 0.18,
+    "topRail": 0.10
+  },
+  "lamps": { "spacing": 5.2, "length": 0.8, "color": "#FFDDA6", "candela": 270, "range": 11, "emergencyColor": "#FF3A24", "emergencyCandela": 5, "emergencyRange": 8 },
+  "colors": {
+    "wallLow": "#59614A", "wallHigh": "#A29E92", "ceiling": "#85827A", "floor": "#77746B", "steel": "#565B52", "dark": "#2C2F2A", "pipe": "#4A5340", "cable": "#22241F",
+    "shell": "#7D826E", "roof": "#5C5F52", "rust": "#6B3E23", "warning": "#C99A1B"
+  },
+  "departments": {
+    "energy": "#C47A1C", "command": "#4C6F8C", "research": "#4F8577", "technical": "#80814E", "surface": "#6B705F", "military": "#7A4F38", "living": "#8D6A6E", "cells": "#7C3F3C"
+  }
+}

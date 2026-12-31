@@ -51,6 +51,12 @@ public sealed partial class MainWindow : Window
         NameBox.TextChanged += (_, _) => { if (!_updating) _session.Edit("name", r => r with { Name = NameBox.Text ?? "" }); };
         SeedBox.ValueChanged += (_, e) => { if (!_updating && e.NewValue is { } v) Later(() => _session.Edit("seed", r => r with { Seed = (ulong)v })); };
         DepthList.SelectionChanged += (_, _) => { if (!_updating && DepthList.SelectedIndex >= 0) _session.Edit("depth", r => r with { Depth = DepthList.SelectedIndex + 1 }); };
+        PurposeBox.ItemsSource = Purpose.All.Select(p => PlanDrawing.Words(p.Id)).ToList();
+        StyleBox.ItemsSource = Core.Style.All.Select(PlanDrawing.Words).ToList();
+        ConditionBox.ItemsSource = Recipe.Conditions.Select(PlanDrawing.Words).ToList();
+        PurposeBox.SelectionChanged += (_, _) => { if (!_updating && PurposeBox.SelectedIndex >= 0) _session.Edit("purpose", r => r with { Purpose = Purpose.All[PurposeBox.SelectedIndex].Id }); };
+        StyleBox.SelectionChanged += (_, _) => { if (!_updating && StyleBox.SelectedIndex >= 0) _session.Edit("style", r => r with { Style = Core.Style.All[StyleBox.SelectedIndex] }); };
+        ConditionBox.SelectionChanged += (_, _) => { if (!_updating && ConditionBox.SelectedIndex >= 0) _session.Edit("condition", r => r with { Condition = Recipe.Conditions[ConditionBox.SelectedIndex] }); };
         OwnerBox.LostFocus += (_, _) => _session.Edit("owner", r => r with { OwnerText = OwnerBox.Text ?? "" });
         ColorBox.LostFocus += (_, _) => _session.Edit("color", r => r with { OwnerColor = ColorBox.Text ?? "" });
         ShuffleButton.Click += (_, _) => _session.Shuffle();
@@ -103,7 +109,7 @@ public sealed partial class MainWindow : Window
         RestartButton.IsVisible = PowerBox.IsVisible = PlaceText.IsVisible = walk;
         if (!walk) OfferBox.IsVisible = SaidBox.IsVisible = false;
         HintText.Text = plan ? "Drag to move · wheel to zoom · double-click a room to stand in it"
-            : walk ? "W A S D to walk · drag to look · E to use · Shift to run · C to crouch · on a ladder W and S climb"
+            : walk ? "W A S D to walk · drag to look · E to use · Q to ride up · Shift to run · C to crouch · on a ladder W and S climb"
             : "Drag to turn · right-drag to move · wheel to zoom · double-click to reset";
         if (!plan) Take();
     }
@@ -155,6 +161,10 @@ public sealed partial class MainWindow : Window
         if (NameBox.Text != r.Name) NameBox.Text = r.Name;
         SeedBox.Value = r.Seed;
         DepthList.SelectedIndex = r.Depth - 1;
+        PurposeBox.SelectedIndex = Array.FindIndex(Purpose.All, p => p.Id == r.Purpose);
+        PurposeText.Text = Purpose.Get(r.Purpose).About + ".";
+        StyleBox.SelectedIndex = Array.IndexOf(Core.Style.All, r.Style);
+        ConditionBox.SelectedIndex = Array.IndexOf(Recipe.Conditions, r.Condition);
         OwnerBox.Text = r.OwnerText;
         ColorBox.Text = r.OwnerColor;
         foreach (var refresh in _refresh) refresh();
@@ -182,7 +192,7 @@ public sealed partial class MainWindow : Window
         _facts["Floor area"].Text = $"{rooms.Sum(r => r.Size):N0} m²";
         _facts["Doors"].Text = $"{f.Plan.Ways.Count(w => w.HasLeaves)}";
         _facts["Places for props"].Text = $"{f.Plan.Places.Count}";
-        _facts["Lamps that burn"].Text = $"{f.Lamps.Count(l => l.State == "emergency")} now, {f.Lamps.Count(l => l.State != "broken")} with power";
+        _facts["Lamps that burn"].Text = $"{f.Lamps.Count(l => l.State is "emergency" or "on")} now, {f.Lamps.Count(l => l.State != "broken")} with power";
         _facts["Walk through it"].Text = f.Checks.First(c => c.Id == "walked").Detail;
         _facts["Triangles"].Text = string.Join(" / ", Enumerable.Range(0, 3).Select(l => $"{f.Parts.Sum(p => p.Triangles(l)) / 1000f:0}k"));
         Proof.Children.Clear();

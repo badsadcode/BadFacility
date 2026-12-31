@@ -103,8 +103,12 @@ public static class Exporter
         }
         foreach (var w in plan.Ways.Where(w => w.Kind is WayKind.Open or WayKind.Vent)) foreach (var (r, end, other) in new[] { (w.A, "a", "b"), (w.B!, "b", "a") })
             Mark("passage", $"{w.Id}_{end}", Geo.Flat(w.Face(r), w.Bottom), w.Into(r), new() { ["pair"] = $"{w.Id}_{other}", ["kind"] = w.Kind == WayKind.Vent ? "tunnel" : "corridor", ["width"] = Short(w.Width), ["height"] = Short(w.Height) });
-        foreach (var l in f.Map.Links) foreach (var (spot, end, other) in new[] { (l.Bottom, "bottom", "top"), (l.Top, "top", "bottom") })
-            Mark("nav.link", $"{l.Climb.Id}_{end}", f.Map.Point(spot), l.Climb.Facing, new() { ["to"] = $"{l.Climb.Id}_{other}", ["kind"] = l.Climb.Lift ? "lift" : "ladder" });
+        // A lift with more than two stops has a link for each pair of neighbours, counted from the top.
+        foreach (var group in f.Map.Links.GroupBy(l => l.Climb.Id)) foreach (var (l, i) in group.Select((l, i) => (l, i))) foreach (var (spot, end, other) in new[] { (l.Bottom, "bottom", "top"), (l.Top, "top", "bottom") })
+        {
+            string id = group.Count() == 1 ? group.Key : $"{group.Key}_{i + 1}";
+            Mark("nav.link", $"{id}_{end}", f.Map.Point(spot), l.Climb.Facing, new() { ["to"] = $"{id}_{other}", ["kind"] = l.Climb.Lift ? "lift" : "ladder" });
+        }
         return glb.Build();
 
         void Mark(string marker, string id, Vector3 at, int facing, JsonObject more, JsonObject? props = null, int? parent = null)
@@ -194,7 +198,7 @@ public static class Exporter
             }), .. plan.Climbs.Select(c =>
             {
                 var o = new JsonObject { ["id"] = c.Id, ["kind"] = c.Lift ? "lift" : "ladder", ["bottom"] = Numbers(c.Bottom), ["top"] = Numbers(c.Top), ["facing"] = Numbers(Compass.Vector(c.Facing)) };
-                if (c.Lift) { o["stops"] = new JsonArray(Short(c.Top.Y), Short(c.Bottom.Y)); o["speed"] = c.Speed; o["node"] = c.Id + "_car"; }
+                if (c.Lift) { o["stops"] = List(c.Stops, s => Short(s.Height)); o["rooms"] = Words(c.Stops.Select(s => s.Room.Id)); o["speed"] = c.Speed; o["node"] = c.Id + "_car"; }
                 if (c.Circuit is { } s) o["circuit"] = s;
                 return (JsonNode)o;
             })]),

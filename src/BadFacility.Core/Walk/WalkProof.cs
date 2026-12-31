@@ -17,7 +17,7 @@ public static class WalkProof
         if (Outside(f, 0) is not { } main || Outside(f, 1) is not { } hut) { Say("mesh_reach", "One can stand in front of both entrances", false, "no floor there"); return checks; }
 
         var missed = new List<string>();
-        if (map.Links.Count != plan.Climbs.Count) missed.Add("a ladder or lift leads nowhere");
+        if (map.Links.Count != plan.Climbs.Count(c => !c.Lift) + plan.Lift.Stops.Length - 1) missed.Add("a ladder or lift leads nowhere");
         var all = new HashSet<Spot>();
         foreach (var start in new[] { main, hut })
         {
@@ -74,7 +74,7 @@ public static class WalkProof
         {
             // From the middle of squares, away from machines and props.
             var squares = r.Cells.Where(c => Enumerable.Range(-1, 3).All(dx => Enumerable.Range(-1, 3).All(dz => r.At(c.Key.X + dx, c.Key.Z + dz) == Cell.Full))).Select(c => c.Key).OrderBy(c => c.X).ThenBy(c => c.Z).ToList();
-            var full = f.Plan.Fixtures.Where(x => x.Room == r).Select(x => x.Foot).Concat(f.Plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
+            var full = f.Plan.Fixtures.Where(x => x.Room == r && x.Kind != "ring").Select(x => x.Foot).Concat(f.Plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
             squares = [.. squares.Where(c => !full.Any(a => a.Grow(0.1f).Holds(new Vector2(c.X, c.Z) * Compass.Square)))];
             if (r.Id == "lift_shaft") continue; // the car fills it
             for (int i = 0; i < 90; i++)
@@ -105,7 +105,8 @@ public static class WalkProof
     {
         const float step = 1 / 60f;
         var (plan, map) = (f.Plan, f.Map);
-        var visit = new Visit(f);
+        // Even where the generator runs, one day it will not.
+        var visit = new Visit(f, running: false);
         var visited = new HashSet<Room>();
         float metres = 0, seconds = 0;
         string? trouble = null;
@@ -137,7 +138,7 @@ public static class WalkProof
                     if (map.At(to)!.Value.Way is >= 0 and var w && plan.Ways[w] is { HasLeaves: true } door)
                     {
                         // The lift may have stayed at the other end.
-                        if (door.Kind == WayKind.Landing) visit.Send(door.Level == 0 ? plan.Lift.Top.Y - plan.Lift.Bottom.Y : 0);
+                        if (door.Kind == WayKind.Landing) visit.Ride(door.Bottom);
                         else if (!visit.Open(door)) { trouble = $"{door.Id} does not open"; return false; }
                         if (!Until(() => visit.IsOpen(door), 25, () => default, $"before {door.Id}")) return false;
                     }
@@ -147,8 +148,7 @@ public static class WalkProof
                 }
                 else if (by.Climb.Lift)
                 {
-                    bool up = to == by.Top;
-                    visit.Send(up ? by.Climb.Top.Y - by.Climb.Bottom.Y : 0);
+                    visit.Ride(p.Y);
                     if (!Until(() => !visit.CarMoves && MathF.Abs(visit.Feet.Y - p.Y) < 0.2f, 30, () => default, "in the lift")) return false;
                 }
                 else
@@ -166,7 +166,7 @@ public static class WalkProof
         bool InRoom(Spot s, Room r) => map.At(s) is { } q && q.Room == r.Index && q.Way < 0;
 
         var lift = plan.Lift;
-        var below = map.Links.First(l => l.Climb == lift).Bottom;
+        var below = map.Links.First(l => l.Climb == lift).Bottom; // the first floor, because the links begin at the top
         if (!Go(s => s == below, "the lift")) return new(trouble, metres, seconds, visited);
         if (visit.Power) return new("the power did not fail", metres, seconds, visited);
         var panel = plan.Controls.First(c => c.Kind == "switch");
@@ -176,8 +176,9 @@ public static class WalkProof
         // The catwalk too, although it is no room.
         if (!Go(s => map.Levels[s.Level].Name.EndsWith("gallery") && map.At(s)!.Value.Y > plan.FloorBelow + Planner.DeckHeight - 0.1f, "the catwalk")) return new(trouble, metres, seconds, visited);
         while (todo.Count > 0) if (!Go(s => todo.Any(r => InRoom(s, r)), string.Join(", ", todo.Select(r => r.Id)))) return new(trouble, metres, seconds, visited);
+        var prize = plan.Rooms.First(r => r.Roles.Contains("prize"));
         // Down again by lift or ladder, whichever is nearer, and then the lights go out for good.
-        if (!Go(s => InRoom(s, plan.Room("laboratory")), "the laboratory")) return new(trouble, metres, seconds, visited);
+        if (!Go(s => InRoom(s, prize), prize.Id)) return new(trouble, metres, seconds, visited);
         visit.SetPower(false);
         if (Outside(f, 1) is not { } end || !Go(s => s == end, "the open")) return new(trouble ?? "no way out", metres, seconds, visited);
         if (visit.Blocked) trouble = "something sticks out into a ladder";

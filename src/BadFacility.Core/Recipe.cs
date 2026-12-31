@@ -16,7 +16,7 @@ public sealed record Body(string Name, float Width, float Height, float Crouched
 /// </summary>
 public sealed record Recipe
 {
-    public const string ToolVersion = "0.1.0";
+    public const string ToolVersion = "0.2.0";
 
     public string Name { get; init; } = "";
     public string Version { get; init; } = ToolVersion;
@@ -31,8 +31,9 @@ public sealed record Recipe
     /// <summary>How deep the first floor lies, in metres. A hall 9 m high needs at least 12.</summary>
     public float FloorDepth { get; init; } = 14;
     public string Style { get; init; } = "industrial";
+    /// <summary>abandoned: only the emergency lamps burn. working: the generator runs, and somebody still sweeps the floor.</summary>
     public string Condition { get; init; } = "abandoned";
-    /// <summary>The share of broken lamps, dirt and rubble, 0 to 1.</summary>
+    /// <summary>The share of broken lamps, dirt and rubble, 0 to 1. In a working station a third of it is left.</summary>
     public float Damage { get; init; } = 0.4f;
     public string OwnerColor { get; init; } = "#C8641E";
     public string OwnerText { get; init; } = "STATION";
@@ -43,20 +44,25 @@ public sealed record Recipe
     public Body Person { get; init; } = new("person", 0.70f, 1.86f, 1.2f);
     public Body[] Enemies { get; init; } = [new("swarm", 1.95f, 1.3f), new("walker", 1.2f, 2.2f)];
 
+    public static readonly string[] Conditions = ["abandoned", "working"];
+    [JsonIgnore] public bool Works => Condition == "working";
+    /// <summary>The damage one sees.</summary>
+    [JsonIgnore] public float Wear => Works ? Damage * 0.33f : Damage;
+
     [JsonIgnore] public string FileName => new string([.. (Name.Trim() is { Length: > 0 } n ? n : $"station_{Seed}").ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_')]);
 
     /// <summary>Says what cannot be made. A setting that was silently ignored would be a lie in the file.</summary>
     public Recipe Check()
     {
-        void Only(string setting, string value, string built, string planned)
+        void Only(string setting, string value, string[] built, string planned)
         {
-            if (value == built) return;
-            throw new ArgumentException(planned.Split(' ').Contains(value) ? $"{setting} '{value}' is planned, but not built yet. There is: {built}." : $"There is no {setting} '{value}'. There is: {built}.");
+            if (built.Contains(value)) return;
+            throw new ArgumentException(planned.Split(' ').Contains(value) ? $"{setting} '{value}' is planned, but not built yet. There is: {string.Join(", ", built)}." : $"There is no {setting} '{value}'. There is: {string.Join(", ", built)}.");
         }
-        Only("purpose", Purpose, "laboratory", "military power_station mine_head data_centre shelter prison storage black_site");
-        Only("parts", Parts, "underground", "surface both");
-        Only("size", Size, "small", "medium large");
-        Only("condition", Condition, "abandoned", "working wrecked burnt overgrown");
+        Only("purpose", Purpose, [.. Core.Purpose.All.Select(p => p.Id)], "mine_head data_centre prison storage black_site");
+        Only("parts", Parts, ["underground"], "surface both");
+        Only("size", Size, ["small"], "medium large");
+        Only("condition", Condition, Conditions, "wrecked burnt overgrown");
         Core.Style.Get(Style);
         if (Depth is < 1 or > 3) throw new ArgumentException("depth goes from 1 to 3 storeys.");
         void Range(string setting, float value, float min, float max) { if (!(value >= min && value <= max)) throw new ArgumentException($"{setting} goes from {min} to {max}."); }

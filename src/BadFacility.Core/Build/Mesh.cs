@@ -105,6 +105,13 @@ public sealed class MeshBuilder(int level)
         else s.Indices.AddRange([first + 1, first + 2, first + 3, first + 1, first + 3, first]);
     }
 
+    /// <summary>Changes the last points that were added, for walls that are round although each piece is flat.</summary>
+    public void Bend(Material m, int count, Func<Vertex, Vertex> how)
+    {
+        var points = Of(m).Vertices;
+        for (int i = points.Count - count; i < points.Count; i++) points[i] = how(points[i]);
+    }
+
     public void Triangle(Vector3 a, Vector3 b, Vector3 c, Vector3 front, Material m, Vector3 color)
     {
         var n = Vector3.Cross(b - a, c - a);

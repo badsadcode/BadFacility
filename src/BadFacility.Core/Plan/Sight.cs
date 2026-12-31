@@ -38,8 +38,8 @@ public static class Sight
             var area = Area.Before(w.At - Compass.Flat(w.Facing) * 0.25f, w.Facing, w.Width + 0.4f, 0.5f);
             for (float x = area.X0 + 0.05f; x < area.X1; x += 0.1f) for (float z = area.Z0 + 0.05f; z < area.Z1; z += 0.1f) gaps.Add((Compass.SquareAt(x), Compass.SquareAt(z)));
         }
-        if (blocked) foreach (var f in plan.Fixtures.Where(f => f.Kind is "rack" or "pillar" && f.Room.Level == level))
-            for (int x = Compass.SquareAt(f.Foot.X0 + 0.26f); x <= Compass.SquareAt(f.Foot.X1 - 0.26f); x++) for (int z = Compass.SquareAt(f.Foot.Z0 + 0.26f); z <= Compass.SquareAt(f.Foot.Z1 - 0.26f); z++) owner.Remove((x, z));
+        if (blocked) foreach (var a in plan.Fixtures.Where(f => f.Room.Level == level || f.Machine && f.Room.Reaches(level)).Select(f => f.Blocks).OfType<Area>())
+            for (int x = Compass.SquareAt(a.X0); x <= Compass.SquareAt(a.X1); x++) for (int z = Compass.SquareAt(a.Z0); z <= Compass.SquareAt(a.Z1); z++) owner.Remove((x, z));
         foreach (var w in ways)
             for (int k = -3; k <= 3; k++)
             {

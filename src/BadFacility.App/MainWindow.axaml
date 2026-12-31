@@ -29,16 +29,23 @@
           <NumericUpDown x:Name="SeedBox" Minimum="0" Maximum="18446744073709551615" Increment="1" FormatString="0" AutomationProperties.Name="Seed" />
           <Button x:Name="ShuffleButton" Grid.Column="1" Classes="primary" Content="Shuffle" ToolTip.Tip="Another station with the same settings" />
         </Grid>
+        <TextBlock Classes="group" Text="What it was built for" />
+        <ComboBox x:Name="PurposeBox" HorizontalAlignment="Stretch" AutomationProperties.Name="Purpose" />
+        <TextBlock x:Name="PurposeText" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <TextBlock Classes="group" Text="Style and condition" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+          <ComboBox x:Name="StyleBox" HorizontalAlignment="Stretch" AutomationProperties.Name="Style" />
+          <ComboBox x:Name="ConditionBox" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Condition" />
+        </Grid>
         <TextBlock Classes="group" Text="Storeys below ground" />
         <ListBox x:Name="DepthList" Classes="segments" HorizontalAlignment="Left"><ListBoxItem>1</ListBoxItem><ListBoxItem>2</ListBoxItem><ListBoxItem>3</ListBoxItem></ListBox>
-        <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="The first is the small station. Below it lie big staircases, open halls and warehouses. Three take the longest to plan." />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="The first is the small station. Below it lie big staircases, open halls, racks and one round hall. Three take the longest to plan." />
         <StackPanel x:Name="Sliders" />
         <TextBlock Classes="group" Text="Owner" />
         <Grid ColumnDefinitions="*,90" ColumnSpacing="6">
           <TextBox x:Name="OwnerBox" MaxLength="16" ToolTip.Tip="Stands on the lift house" AutomationProperties.Name="Name of the owner" />
           <TextBox x:Name="ColorBox" Grid.Column="1" MaxLength="7" ToolTip.Tip="A colour such as #C8641E" AutomationProperties.Name="Colour of the owner" />
         </Grid>
-        <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,16,0,0" Text="Laboratory, small, industrial, abandoned: the first version knows only these. More are planned." />
       </StackPanel>
     </ScrollViewer>
 

@@ -45,8 +45,8 @@ public sealed class WalkMap
         var person = f.Recipe.Person;
         foreach (var part in f.Parts)
         {
-            // Doors stand open, and the car of the lift waits at both ends.
-            if (part.Move is { } m && m.Works == "lift_a") { Soup.Add(part.Solid, part.At); Soup.Add(part.Solid, part.At - m.Axis * m.Max); }
+            // Doors stand open, and the car of the lift waits at every stop.
+            if (part.Move is { } m && m.Works == "lift_a") foreach (var stop in _plan.Lift.Stops) Soup.Add(part.Solid, part.At with { Y = stop.Height });
             else if (part.Move is { } move) Soup.Add(part.Solid, part.At + move.Axis * (move.Max - move.Rest));
             else Soup.Add(part.Solid, part.At);
         }
@@ -88,10 +88,15 @@ public sealed class WalkMap
         Join(person);
         foreach (var c in _plan.Climbs)
         {
+            // A lift is a link from each stop to the next one below.
+            if (c.Lift)
+            {
+                for (int i = 1; i < c.Stops.Length; i++)
+                    if (Nearest(c.Top with { Y = c.Stops[i].Height }) is { } low && Nearest(c.Top with { Y = c.Stops[i - 1].Height }) is { } high) Links.Add(new(c, low, high, 2 * Builder.CarHalf - 0.3f, Builder.CarHeight));
+                continue;
+            }
             var way = Compass.Vector(c.Facing);
-            var from = c.Lift ? c.Bottom : c.Bottom - way * 0.55f;
-            var to = c.Lift ? c.Top : c.Top + way * 0.8f;
-            if (Nearest(from) is { } a && Nearest(to) is { } b) Links.Add(new(c, a, b, c.Lift ? 2 * Builder.CarHalf - 0.3f : 0.8f, c.Lift ? Builder.CarHeight : 2.0f));
+            if (Nearest(c.Bottom - way * 0.55f) is { } a && Nearest(c.Top + way * 0.8f) is { } b) Links.Add(new(c, a, b, 0.8f, 2.0f));
         }
     }
 

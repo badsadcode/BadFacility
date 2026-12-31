@@ -31,13 +31,13 @@ public static class StandIns
         Vector3 wood = new(0.26f, 0.17f, 0.09f), steel = new(0.17f, 0.19f, 0.20f), green = new(0.13f, 0.18f, 0.12f), pale = new(0.33f, 0.35f, 0.33f);
         switch (p.Type)
         {
-            case "oil_drum": case "plastic_drum": case "water_tank": case "rubbish_bin":
-                var color = p.Type switch { "oil_drum" => p.Seed % 3 == 0 ? new Vector3(0.35f, 0.08f, 0.04f) : green, "plastic_drum" => new(0.05f, 0.13f, 0.28f), "water_tank" => pale, _ => steel };
+            case "oil_drum": case "plastic_drum": case "water_tank": case "rubbish_bin": case "gas_bottle": case "tyre_stack":
+                var color = p.Type switch { "oil_drum" => p.Seed % 3 == 0 ? new Vector3(0.35f, 0.08f, 0.04f) : green, "plastic_drum" => new(0.05f, 0.13f, 0.28f), "water_tank" => pale, "tyre_stack" => new(0.03f, 0.03f, 0.035f), _ => steel };
                 float r = MathF.Min(w, d);
                 b.Round(p.At, p.At + Vector3.UnitY * h, r, r, 16, Material.Paint, color);
                 foreach (float t in new[] { 0.02f, 0.34f, 0.66f, 0.95f }) b.Round(p.At + Vector3.UnitY * (h * t), p.At + Vector3.UnitY * (h * t + 0.03f), r * 1.03f, r * 1.03f, 16, Material.Paint, color * 0.8f);
                 break;
-            case "modern_table": case "modern_bench": case "modern_workbench": case "modern_chair": case "modern_stool":
+            case "modern_table": case "modern_bench": case "modern_workbench": case "modern_kitchen_table": case "modern_chair": case "modern_stool":
                 float seat = p.Type == "modern_chair" ? h * 0.52f : h;
                 Box(-w, w, seat - 0.05f, seat, -d, d, Material.Paint, p.Type == "modern_workbench" ? wood : pale);
                 foreach (int s in new[] { -1, 1 }) foreach (int q in new[] { -1, 1 }) Box(s * (w - 0.03f) - 0.025f, s * (w - 0.03f) + 0.025f, 0, seat - 0.05f, q * (d - 0.03f) - 0.025f, q * (d - 0.03f) + 0.025f, Material.Metal, steel);
@@ -54,6 +54,14 @@ public static class StandIns
                     if (i == 3) continue;
                     for (float s = -w + 0.08f; s < w - 0.3f; s += rng.Between(0.25f, 0.55f)) if (rng.Chance(0.7f)) Box(s, s + rng.Between(0.16f, 0.24f), y + 0.03f, y + 0.03f + rng.Between(0.15f, 0.42f), -d + 0.05f, d - 0.05f, Material.Paint, rng.Pick(new[] { wood, green, pale, new(0.28f, 0.12f, 0.05f) }));
                 }
+                break;
+            case "modern_bed":
+                Box(-w, w, 0.25f, h * 0.55f, -d, d, Material.Paint, steel); Box(-w + 0.03f, w - 0.03f, h * 0.55f, h * 0.72f, -d + 0.05f, d - 0.03f, Material.Paint, pale * 1.4f);
+                Box(-w * 0.7f, w * 0.7f, h * 0.72f, h * 0.85f, -d + 0.08f, -d + 0.42f, Material.Paint, pale * 1.8f); Box(-w, w, 0, h, -d, -d + 0.04f, Material.Metal, steel);
+                Box(-w, w, 0, h * 0.7f, d - 0.04f, d, Material.Metal, steel); Box(-w + 0.02f, w - 0.02f, h * 0.72f, h * 0.76f, -d + 0.7f, d - 0.05f, Material.Paint, green);
+                break;
+            case "fridge": case "gas_cooker": case "washing_machine": case "toilet": case "sink_unit":
+                Box(-w, w, 0, h, -d, d - 0.03f, Material.Paint, pale * 1.7f); Box(-w + 0.04f, w - 0.04f, h * 0.1f, h * 0.92f, d - 0.03f, d, Material.Paint, pale * 1.4f);
                 break;
             case "electrical_cabinet": case "weapon_locker": case "vending_machine":
                 var body = p.Type switch { "electrical_cabinet" => pale, "weapon_locker" => green, _ => new Vector3(0.36f, 0.06f, 0.04f) };

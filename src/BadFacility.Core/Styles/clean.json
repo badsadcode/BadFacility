@@ -1,0 +1,19 @@
+{
+  "name": "clean",
+  "about": "White panels up to eye level, pale walls, thin ribs and bright cold lamps close together",
+  "wall": {
+    "skirtingHeight": 0.16, "skirtingDepth": 0.04,
+    "dado": 2.1, "stripe": 0.08,
+    "panelWidth": 2.0,
+    "ribSpacing": 6.0, "ribWidth": 0.18, "ribDepth": 0.06,
+    "topRail": 0.22
+  },
+  "lamps": { "spacing": 3.6, "length": 1.6, "color": "#EAF4FF", "candela": 230, "range": 11, "emergencyColor": "#FF7A3C", "emergencyCandela": 5, "emergencyRange": 8 },
+  "colors": {
+    "wallLow": "#D5DBDC", "wallHigh": "#C4CBCD", "ceiling": "#C9CDCC", "floor": "#A3ABAD", "steel": "#98A2A8", "dark": "#4B555C", "pipe": "#8396A0", "cable": "#3A4147",
+    "shell": "#C3CBCD", "roof": "#8B9498", "rust": "#7A5238", "warning": "#E0B02C"
+  },
+  "departments": {
+    "energy": "#E39A2B", "command": "#3F88C5", "research": "#2FA895", "technical": "#8E9A5B", "surface": "#7F8C94", "military": "#8F6552", "living": "#B874A4", "cells": "#A35454"
+  }
+}

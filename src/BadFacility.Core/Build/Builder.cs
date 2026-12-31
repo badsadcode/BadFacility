@@ -4,7 +4,7 @@ namespace BadFacility.Core;
 
 /// <summary>
 /// Makes walls, floors, doors and machines from a finished plan, at one level of detail at a time. This file holds the shell of the rooms
-/// and what one walks on; Builder.Things.cs the machines and moving parts, Builder.Surface.cs the buildings, Builder.Dressing.cs the rest.
+/// and what one walks on; Builder.Things.cs the generator and moving parts, Builder.Machines.cs what stands in the big halls, Builder.Surface.cs the buildings, Builder.Dressing.cs the rest.
 /// Every drawn piece that one can bump into has its simple shape in the solid, made at level 0.
 /// </summary>
 public sealed partial class Builder
@@ -74,7 +74,14 @@ public sealed partial class Builder
             if (n.Y < 0.9f) light *= Lost(MathF.Max(p.Y - r.Floor, 0), 0.6f, 0.42f);
             if (n.Y > -0.9f) light *= Lost(MathF.Max(r.Ceiling - p.Y, 0), 0.7f, 0.34f);
             var flat = new Vector2(p.X, p.Z);
-            foreach (var e in r.Edges)
+            if (r.Circular)
+            {
+                // Close to a circle one wall counts, not each of its many pieces.
+                float off = r.Radius - Vector2.Distance(flat, r.Middle);
+                bool onWall = off < 0.35f && n.X * (r.Middle.X - flat.X) + n.Z * (r.Middle.Y - flat.Y) > 0.7f * (r.Radius - off);
+                if (!onWall) light *= Lost(MathF.Max(off, 0), 0.6f, 0.36f);
+            }
+            else foreach (var e in r.Edges)
             {
                 float off = Vector2.Dot(flat - e.From, e.Inward);
                 if (off < 0.02f && n.X * e.Inward.X + n.Z * e.Inward.Y > 0.7f) continue; // it lies on this wall
@@ -95,7 +102,7 @@ public sealed partial class Builder
     private Vector3 Dirty(Vector3 color, Vector3 p, float much = 1)
     {
         float n = Noise.At(p * 0.45f, (int)(_seed & 0xFFFF)) * 0.65f + Noise.At(p * 1.7f, (int)(_seed & 0xFFFF) + 7) * 0.35f;
-        float t = Geo.Smooth(0.45f, 0.8f, n) * _plan.Recipe.Damage * much;
+        float t = Geo.Smooth(0.45f, 0.8f, n) * _plan.Recipe.Wear * much;
         return Vector3.Lerp(color, new Vector3(0.10f, 0.075f, 0.05f), t * 0.75f) * (0.92f + 0.16f * n);
     }
 
@@ -143,8 +150,14 @@ public sealed partial class Builder
         var stripe = ColorOf(r);
         var wall = _style.Wall;
 
-        foreach (var e in r.Edges)
+        // How far along the wall each piece begins, so that the panels of a round hall go on from one piece to the next.
+        float round = 0;
+        foreach (var (e, piece) in r.Edges.Select((e, i) => (e, i)))
         {
+            // Every piece of a circle but the flat ones at the doors.
+            bool arc = r.Circular && piece % (Room.Arcs + 1) != 0;
+            float begins = round;
+            round += e.Length;
             var holes = HolesIn(r, e);
             Vector3 Point(float s, float y, float off = 0) => Geo.Flat(e.From + e.Along * s + e.Inward * off, y);
             var front = Geo.Flat(e.Inward, 0);
@@ -158,7 +171,7 @@ public sealed partial class Builder
 
             // What one sees: lines near the corners for the shade, and at each change of paint.
             float fine = _level switch { 0 => 1, 1 => 2.5f, _ => 1000 };
-            var corners = _level == 0 ? new[] { 0.35f, e.Length - 0.35f } : [];
+            var corners = _level == 0 && !arc ? new[] { 0.35f, e.Length - 0.35f } : [];
             ss = Lines(0, e.Length, fine, holes.SelectMany(h => new[] { h.From, h.To }).Concat(corners));
             float dado = r.Floor + wall.Dado, line = dado + wall.Stripe;
             var bands = bare || vent ? new List<float>() : [dado, line];
@@ -172,6 +185,11 @@ public sealed partial class Builder
                     : r.Kind == RoomKind.Building && y > line ? (Material.Shell, _style["shell"]) : y < dado ? (Material.Panel, _wallLow) : y < line ? (Material.Paint, stripe) : (Material.Concrete, _wallHigh);
                 Vector3 p0 = Point(ss[i - 1], ys[j - 1]), p1 = Point(ss[i], ys[j - 1]), p2 = Point(ss[i], ys[j]), p3 = Point(ss[i - 1], ys[j]);
                 b.Quad(p0, p1, p2, p3, front, material, Dirty(color, p0), Dirty(color, p1), Dirty(color, p2), Dirty(color, p3));
+                if (r.Circular) b.Bend(material, 4, v => v with
+                {
+                    Uv = new((begins + Vector2.Dot(new Vector2(v.Position.X, v.Position.Z) - e.From, e.Along)) / MeshBuilder.Tile(material), v.Uv.Y),
+                    Normal = arc ? Geo.Normal(Geo.Flat(r.Middle - new Vector2(v.Position.X, v.Position.Z), 0)) : v.Normal,
+                });
             }
             if (bare || vent) continue;
 
@@ -188,10 +206,12 @@ public sealed partial class Builder
             }
             // Ribs of steel carry the ceiling.
             float gap = e.Length / MathF.Max(1, MathF.Round(e.Length / wall.RibSpacing));
-            for (float s = 0; s <= e.Length + 0.01f; s += gap)
+            for (float s = arc ? e.Length / 2 : 0; s <= e.Length + 0.01f; s += gap)
             {
+                if (arc && piece % (Room.Arcs + 1) is not (3 or 6)) break;
+                if (e.Length < wall.RibWidth) break; // short pieces have no space for a wide rib
                 float at = Math.Clamp(s, wall.RibWidth / 2, e.Length - wall.RibWidth / 2);
-                if (e.Length < 1.5f || !RibFits(r, e, at, holes)) continue;
+                if (e.Length < 1.5f && !arc || !RibFits(r, e, at, holes)) continue;
                 Vector3 side = Geo.Flat(e.Along * (wall.RibWidth / 2), 0), foot = Point(at, r.Floor);
                 Strip(b, foot - side, foot + side, front, wall.RibDepth, r.Height, Material.Metal, _steel);
                 Vector3 up = Vector3.UnitY * r.Height, deep = front * wall.RibDepth, a = foot - side + deep, c = foot + side + deep;
@@ -236,7 +256,7 @@ public sealed partial class Builder
         if (holes.Any(h => at + half > h.From - 0.12f && at - half < h.To + 0.12f)) return false;
         Vector2 p = e.From + e.Along * at;
         var box = new Area(MathF.Min(p.X, p.X + e.Inward.X * 0.2f) - half, MathF.Min(p.Y, p.Y + e.Inward.Y * 0.2f) - half, MathF.Max(p.X, p.X + e.Inward.X * 0.2f) + half, MathF.Max(p.Y, p.Y + e.Inward.Y * 0.2f) + half);
-        if (_plan.Places.Any(q => q.Room == r && q.Foot.Touches(box)) || _plan.Fixtures.Any(f => f.Room == r && f.Kind is not ("deck" or "slab") && f.Foot.Touches(box))) return false;
+        if (_plan.Places.Any(q => q.Room == r && q.Foot.Touches(box)) || _plan.Fixtures.Any(f => f.Room == r && f.Kind is not ("deck" or "slab" or "ring") && f.Foot.Touches(box))) return false;
         return !_keepWall.Any(k => Vector2.Distance(new(k.At.X, k.At.Z), p) < k.Half + half + 0.08f && k.At.Y > r.Floor && k.At.Y < r.Ceiling);
     }
 
@@ -255,6 +275,17 @@ public sealed partial class Builder
         foreach (var ((x, z), cell) in r.Cells.OrderBy(c => c.Key.X).ThenBy(c => c.Key.Z))
         {
             if (cell == Cell.Full) continue;
+            if (cell == Cell.Part)
+            {
+                var at = r.Piece(x, z).Select(v => Geo.Flat(v, y)).ToList();
+                for (int i = 2; i < at.Count; i++)
+                {
+                    if (Vector3.Cross(at[i - 1] - at[0], at[i] - at[0]).LengthSquared() < 1e-9f) continue;
+                    b.Triangle(at[0], at[i - 1], at[i], front, m, Dirty(color, at[0], 1.3f));
+                    solid.Triangle(at[0], at[i - 1], at[i], front);
+                }
+                continue;
+            }
             var a = new Rect(x, z, x + 1, z + 1).Metres;
             Vector3 wn = new(a.X0, y, a.Z0), en = new(a.X1, y, a.Z0), es = new(a.X1, y, a.Z1), ws = new(a.X0, y, a.Z1);
             var (p, q, s) = cell switch { Cell.NoWestNorth => (en, es, ws), Cell.NoEastNorth => (wn, es, ws), Cell.NoEastSouth => (wn, en, ws), _ => (wn, en, es) };

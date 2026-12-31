@@ -4,12 +4,20 @@ namespace BadFacility.Core;
 
 /// <summary>
 /// The storeys below the first one. Each is reached by a big staircase with its own hall, and has a ladder somewhere else that leads back
-/// up, so that whoever holds the stairs does not hold everybody below. Down here are the big spaces: open halls on pillars and warehouses.
+/// up, so that whoever holds the stairs does not hold everybody below. Down here are the big spaces: open halls, halls full of racks,
+/// and one round hall that is two storeys high.
 /// </summary>
 public sealed partial class Planner
 {
     /// <summary>From one floor down to the next, in metres.</summary>
     public const float Storey = 8;
+    /// <summary>The balcony around a round hall lies on the storey above.</summary>
+    public const float RingWidth = 2.3f;
+    private const float RoundHeight = Storey + 5.6f;
+    private enum Big { Open, Racks, Round }
+    /// <summary>The lowest storey the lift reaches, and the one with the round hall, or 0.</summary>
+    private int _liftTo = 1, _roundOn;
+
     private const float LowerHeight = 6.6f, FlightWidth = 3.5f, FlightRun = 7, BalconyDepth = 4;
 
     /// <summary>Walls that a flight of stairs leans on: no opening can be there.</summary>
@@ -18,37 +26,38 @@ public sealed partial class Planner
     /// <param name="from">Rooms of the storey above that a staircase may start from.</param>
     private void Lower(int level, List<Room> from)
     {
+        _level = level;
+        // The lift comes first, because nothing may stand in front of its doors. All stops below lie on the same side of the car.
+        int front = _plan.Ways.First(w => w.Kind == WayKind.Landing).Facing;
+        var lobby = level > _liftTo ? null : Attach(_plan.Room("lift_shaft"), NewRoom("lift_lobby", "entrance", 4.0f), (11, 14), (13, 19), WayKind.Landing, also: (_, way) => way == front);
         var stairs = Staircase(level, from);
         _level = level;
         // Behind the stairs comes a big space, directly or after a corridor.
         var rooms = new List<Room>();
         var start = stairs;
         if (_rng.Chance(0.35f)) rooms.Add(start = Attach(stairs, NewCorridor(3.8f), (11, 21), (MainCorridor, MainCorridor), WayKind.Open));
-        bool hallFirst = _rng.Chance(0.5f);
-        var first = Big(hallFirst, start);
+        var kinds = level == _roundOn ? new List<Big> { Big.Round, _rng.Chance(0.5f) ? Big.Open : Big.Racks } : [Big.Open, Big.Racks];
+        _rng.Shuffle(kinds);
+        var first = Space(kinds[0], start);
         // Two big rooms side by side share a door; sometimes a corridor lies between them.
         var between = _rng.Chance(0.45f) ? Attach(first, NewCorridor(3.8f), (9, 17), (MainCorridor, MainCorridor), WayKind.Door) : first;
         if (between != first) rooms.Add(between);
-        var second = Big(!hallFirst, between);
-        var (hall, warehouse) = hallFirst ? (first, second) : (second, first);
+        var second = Space(kinds[1], between);
         rooms.AddRange([first, second]);
 
-        var sides = new List<(string Job, string Department, (int, int) Along, (int, int) Across)>
-        {
-            ("barracks", "living", (12, 17), (15, 23)), ("workshop", "technical", (12, 17), (14, 21)), ("archive", "command", (11, 15), (13, 19)), ("pump_room", "energy", (11, 15), (12, 17)),
-        };
+        var sides = _purpose.Sides.ToList();
         _rng.Shuffle(sides);
-        foreach (var (job, department, along, across) in sides.Take(_rng.Whole(2, 3)))
+        foreach (var wish in sides.Take(_rng.Whole(2, 3))) rooms.Add(Attach(_rng.Pick(rooms), wish));
+        if (lobby is not null)
         {
-            var room = Attach(_rng.Pick(rooms), NewRoom(job, department, _rng.Pick(new[] { 3.6f, 4.0f })), along, across, WayKind.Door);
-            rooms.Add(room);
+            if (!JoinTo(lobby, rooms.Where(r => r.Kind == RoomKind.Room))) throw new Stuck("a corridor to the lift");
+            rooms.Add(lobby);
         }
         if (_rng.Chance(_recipe.Loops)) { var (a, b) = (_rng.Pick(rooms), _rng.Pick(rooms)); if (a != b && a.Kind == RoomKind.Room && b.Kind == RoomKind.Room) Corridor(a, b, needed: false); }
 
         LadderUp(level, stairs, rooms, from);
+        if (new[] { first, second }.FirstOrDefault(r => r.Circular) is { } round) Ring(round, from);
         _level = level;
-        hall.Roles.Add("arena");
-        warehouse.Roles.Add("storage");
         _lowest = [.. rooms.Where(r => r.Kind == RoomKind.Room)];
     }
 
@@ -57,14 +66,72 @@ public sealed partial class Planner
     /// <summary>Shapes rooms and fills the big ones. Only when all storeys stand, because each may still open a door into the one above it.</summary>
     private void FinishLower()
     {
-        foreach (var r in _plan.Rooms.Where(r => r.Level > 1 && r.Kind == RoomKind.Room && r.Hole is null && r.Job is not ("stairwell" or "great_hall" or "warehouse")).ToList()) Shape(r);
-        foreach (var r in _plan.Rooms.Where(r => r.Job == "great_hall")) { Bevel(r, _rng.Chance(_recipe.Angles) ? 1 / 3f : 0, Needs(r)); Pillars(r); }
-        foreach (var r in _plan.Rooms.Where(r => r.Job == "warehouse")) { Bevel(r, _rng.Chance(_recipe.Angles) ? 0.2f : 0, Needs(r)); Racks(r); }
+        foreach (var r in _plan.Rooms.Where(r => r.Level > 1 && r.Kind == RoomKind.Room && r.Hole is null && !r.Circular && r.Job != "stairwell" && r.Roles.Count == 0).ToList()) Shape(r);
+        foreach (var r in _plan.Rooms.Where(r => r.Roles.Contains("arena")))
+        {
+            Bevel(r, _rng.Chance(_recipe.Angles) ? 1 / 3f : 0, Needs(r));
+            if (_purpose.HallHolds == "turbines") Turbines(r); else Pillars(r);
+        }
+        foreach (var r in _plan.Rooms.Where(r => r.Roles.Contains("storage"))) { Bevel(r, _rng.Chance(_recipe.Angles) ? 0.2f : 0, Needs(r)); Racks(r); }
     }
 
-    private Room Big(bool open, Room parent) => open
-        ? Attach(parent, NewRoom("great_hall", "living", LowerHeight), (36, 50), (31, 43), WayKind.Open, wide: parent.Kind == RoomKind.Room)
-        : Attach(parent, NewRoom("warehouse", "technical", LowerHeight), (36, 50), (29, 39), WayKind.Door);
+    private Room Space(Big kind, Room parent)
+    {
+        if (kind == Big.Round) return RoundHall(parent);
+        var wish = kind == Big.Open ? _purpose.Hall : _purpose.Racks;
+        // A round wall has no space for a wide opening.
+        var room = Attach(parent, NewRoom(wish.Job, wish.Department, LowerHeight), wish.Along, wish.Across, kind == Big.Open ? WayKind.Open : WayKind.Door, wide: kind == Big.Open && parent.Kind == RoomKind.Room && !parent.Circular);
+        room.Roles.Add(kind == Big.Open ? "arena" : "storage");
+        return room;
+    }
+
+    /// <summary>A round hall that takes its place on two storeys, with the machine of this purpose in its middle.</summary>
+    private Room RoundHall(Room parent)
+    {
+        int level = _level;
+        var room = new Room(Named(_purpose.Round.Job, level), _purpose.Round.Job, _purpose.Round.Department, RoomKind.Room, FloorOf(level), RoundHeight) { Level = level, Span = 2, Circular = true };
+        Attach(parent, room, (33, 39), (1, 1), WayKind.Door, also: (r, _) => Free(r.Grow(1), level - 1));
+        room.Roles.Add("landmark");
+        float height = _purpose.Machine switch { "tank" => 6.4f, "missile" => 11.6f, "cistern" => 7.2f, _ => 9.4f };
+        _plan.Fixtures.Add(new($"{room.Id}_{_purpose.Machine}", _purpose.Machine, room, Area.Around(room.Middle, _purpose.MachineWidth, _purpose.MachineWidth), height, _rng.Whole(0, 3)));
+        return room;
+    }
+
+    /// <summary>A corridor to one of the nearest three rooms, because a long one seldom finds a way through.</summary>
+    private bool JoinTo(Room room, IEnumerable<Room> others, int longest = 90)
+    {
+        int ways = _plan.Ways.Count;
+        foreach (var other in others.OrderBy(o => Vector2.Distance(o.Middle, room.Middle)).Take(3).ToList())
+        {
+            Corridor(room, other, needed: false, longest);
+            if (_plan.Ways.Count > ways) return true;
+        }
+        return false;
+    }
+
+    /// <summary>How far the straight inner edge of the balcony is from the middle of a round hall, on the four sides where the wall is flat too.</summary>
+    public static float RingEdge(Room r) => r.Bounds.Metres.Width / 2 * (r.Radius - RingWidth) / r.Radius;
+
+    /// <summary>
+    /// A balcony around a round hall, with a door on the storey above and a ladder down to the floor. Where no corridor finds a way to it,
+    /// it has two ladders instead if there is space for them. A hall with doors on all sides has no balcony.
+    /// </summary>
+    private void Ring(Room hall, List<Room> above)
+    {
+        _level = hall.Level - 1;
+        bool door = JoinTo(hall, above, longest: 120);
+        // Ladders hang where no door is, neither above nor below.
+        var free = Enumerable.Range(0, 4).Where(d => !_plan.WaysOf(hall).Any(w => (w.Into(hall) + 2 & 3) == d)).ToList();
+        if (free.Count == 0) { if (door) throw new Stuck("the ladder of a balcony"); return; }
+        _plan.Fixtures.Add(new($"{hall.Id}_ring", "ring", hall, hall.Bounds.Metres, 0.2f, 0) { Above = Storey });
+        _rng.Shuffle(free);
+        foreach (int facing in free.Take(door ? 1 : 2))
+        {
+            var at = hall.Middle + Compass.Flat(facing) * (RingEdge(hall) - 0.08f);
+            string id = hall.Id + (facing == free[0] ? "_ladder" : "_ladder_b");
+            _plan.Climbs.Add(new(id, false, hall, hall, Geo.Flat(at, hall.Floor), Geo.Flat(at, hall.Floor + Storey), facing));
+        }
+    }
 
     /// <summary>
     /// One comes in on a balcony, goes down along one wall to a platform at the far end, turns, and comes down along the other wall.
@@ -129,10 +196,7 @@ public sealed partial class Planner
             var top = Take(new Room(Named("ladder_room", level), "ladder_room", "technical", RoomKind.Room, FloorOf(level - 1), 3.6f) { Level = level - 1, Hole = shaft }.Fill(Upper(shaft.Bounds, facing)));
             var wall = shaft.Middle + Compass.Flat(facing) * (LadderShaft * Compass.Square / 2 - 0.12f);
             _plan.Climbs.Add(new(Named("ladder", level), false, shaft, top, Geo.Flat(wall, FloorOf(level)), Geo.Flat(wall, FloorOf(level - 1)), facing) { Shaft = shaft });
-            // The nearest rooms first, because a long corridor seldom finds a way through.
-            var goals = above.OrderBy(a => Vector2.Distance(a.Middle, top.Middle)).ToList();
-            int ways = _plan.Ways.Count;
-            foreach (var goal in goals.Take(3)) { Corridor(top, goal, needed: false, longest: 90); if (_plan.Ways.Count > ways) return; }
+            if (JoinTo(top, above)) return;
             throw new Stuck("a corridor to the upper end of a ladder");
         }
         throw new Stuck("a ladder up");
@@ -151,6 +215,24 @@ public sealed partial class Planner
             var foot = Area.Around(new(b.X0 + b.Width * i / nx, b.Z0 + b.Length * j / nz), 0.9f, 0.9f);
             if (!clear.Any(c => c.Touches(foot)) && r.HoldsAll(foot.Grow(1.2f))) _plan.Fixtures.Add(new($"{r.Id}_pillar_{++n}", "pillar", r, foot, r.Height, 0));
         }
+    }
+
+    /// <summary>Rows of turbines, with space to walk around each.</summary>
+    private void Turbines(Room r)
+    {
+        const float long_ = 9, wide = 3.2f, apart = 3.4f;
+        var b = r.Bounds.Metres;
+        var clear = Mouths(r);
+        bool alongX = b.Width >= b.Length;
+        float length = alongX ? b.Width : b.Length, width = alongX ? b.Length : b.Width;
+        int rows = Math.Max(1, (int)((width - 4) / (wide + apart))), each = Math.Max(1, (int)((length - 3) / (long_ + 3))), n = 0;
+        for (int i = 0; i < rows; i++) for (int k = 0; k < each; k++)
+        {
+            var at = new Vector2((k + 0.5f) * length / each, (i + 0.5f) * width / rows);
+            var foot = Area.Around(alongX ? new(b.X0 + at.X, b.Z0 + at.Y) : new(b.X0 + at.Y, b.Z0 + at.X), alongX ? long_ : wide, alongX ? wide : long_);
+            if (!clear.Any(c => c.Touches(foot.Grow(0.3f))) && r.HoldsAll(foot.Grow(1.3f))) _plan.Fixtures.Add(new($"{r.Id}_turbine_{++n}", "turbine", r, foot, 3.4f, alongX ? 0 : 1));
+        }
+        if (n == 0) throw new Stuck("turbines");
     }
 
     /// <summary>Rows of high racks. The aisles are wide enough for the widest enemy, and one runs across the middle.</summary>

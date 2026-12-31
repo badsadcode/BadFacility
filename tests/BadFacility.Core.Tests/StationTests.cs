@@ -8,6 +8,7 @@ namespace BadFacility.Core.Tests;
 public sealed class StationTests
 {
     private static Recipe Of(ulong seed, int depth = 2) => new() { Seed = seed, Depth = depth };
+    private static Recipe For(string purpose, ulong seed, string condition = "abandoned") => Of(seed) with { Purpose = purpose, Condition = condition };
     private static string Why(Facility f) => string.Join("; ", f.Checks.Where(c => !c.Passed).Select(c => $"{c.Id}: {c.Detail}"));
 
     [Theory]
@@ -16,6 +17,59 @@ public sealed class StationTests
     {
         var f = Facility.Generate(Of(seed, depth));
         Assert.True(f.Passed, Why(f));
+    }
+
+    [Theory]
+    [InlineData("military", 1, "abandoned"), InlineData("shelter", 2, "working"), InlineData("power_station", 3, "abandoned")]
+    public void Every_purpose_passes_its_proof(string purpose, ulong seed, string condition)
+    {
+        var f = Facility.Generate(For(purpose, seed, condition));
+        Assert.True(f.Passed, Why(f));
+    }
+
+    /// <summary>In 62 a vent stepped half a metre to the side, and cutting its corners left no way through. In 82 two cells closed a door off.</summary>
+    [Theory]
+    [InlineData(62), InlineData(82)]
+    public void Seeds_that_once_failed_pass(ulong seed)
+    {
+        var f = Facility.Generate(For("military", seed));
+        Assert.True(f.Passed, Why(f));
+    }
+
+    [Fact]
+    public void Every_purpose_has_its_prize_and_its_machine_in_a_round_hall()
+    {
+        foreach (var p in Purpose.All)
+        {
+            var plan = Planner.Make(For(p.Id, 4));
+            Assert.Contains(plan.Rooms, r => r.Job == p.Prize.Job && r.Roles.Contains("prize"));
+            var hall = Assert.Single(plan.Rooms, r => r.Circular);
+            Assert.Equal(p.Round.Job, hall.Job);
+            Assert.Equal(2, hall.Span);
+            Assert.Contains(plan.Fixtures, f => f.Room == hall && f.Kind == p.Machine);
+            // A little less than a circle, because its walls are straight pieces.
+            Assert.InRange(hall.Size / (MathF.PI * hall.Radius * hall.Radius), 0.95f, 1);
+        }
+    }
+
+    /// <summary>Whoever rides down stops at floor 1 first, and from there at every storey the lift reaches.</summary>
+    [Fact]
+    public void The_lift_stops_at_every_storey_it_reaches()
+    {
+        var f = Enumerable.Range(1, 20).Select(s => Planner.Make(Of((ulong)s, 3))).First(p => p.Lift.Stops.Length == 4);
+        Assert.Equal([0, 1, 2, 3], f.Lift.Stops.Select(s => s.Room.Level));
+        Assert.All(f.Lift.Stops, s => Assert.Equal(s.Room.Floor, s.Height, 0.01f));
+        Assert.True(f.Room("lift_shaft").Reaches(3));
+    }
+
+    [Fact]
+    public void In_a_working_station_the_generator_runs()
+    {
+        var f = Facility.Generate(For("laboratory", 3, "working"));
+        var visit = new Visit(f);
+        Assert.True(visit.Started);
+        Assert.All(f.Lamps, l => Assert.Equal(l.State == "on", visit.Lit(l)));
+        Assert.DoesNotContain(f.Plan.Ways, w => w.State == "broken");
     }
 
     [Theory]
@@ -58,7 +112,7 @@ public sealed class StationTests
     }
 
     [Theory]
-    [InlineData("""{"depth":4}"""), InlineData("""{"floorDepth":40}"""), InlineData("""{"ownerColor":"red"}""")]
+    [InlineData("""{"depth":4}"""), InlineData("""{"floorDepth":40}"""), InlineData("""{"ownerColor":"red"}"""), InlineData("""{"purpose":"bakery"}"""), InlineData("""{"condition":"burnt"}""")]
     public void A_recipe_it_cannot_build_is_refused(string json) => Assert.ThrowsAny<Exception>(() => Recipe.FromJson(json));
 
     [Fact]
@@ -67,7 +121,7 @@ public sealed class StationTests
         var f = Facility.Generate(Of(3));
         var visit = new Visit(f, power: false);
         float height = visit.CarHeight;
-        visit.Send(0);
+        visit.Ride(f.Plan.Lift.Bottom.Y);
         for (int i = 0; i < 120; i++) visit.Step(default, 1 / 60f);
         Assert.Equal(height, visit.CarHeight);
         Assert.Equal(0, f.Map.Links.Count(l => !l.Climb.Lift && l.Bottom == l.Top));

@@ -29,7 +29,11 @@ in the manifest is **not** the time of the export: it is a fixed date that belon
 | with `extras.prop` | An empty node where a prop belongs. There is no model |
 | `Marker_...` | Interchange markers: `entrance`, `spawn.player`, `door`, `passage` in pairs, `nav.link`, `light` |
 
-Emergency lamps are real glTF lights. Lamps that wait for the generator are `light` markers, so a station is dark until the game switches them on.
+Emergency lamps that burn are real glTF lights. All others are `light` markers with a `state`: `off` waits for the generator, `on` burns from the start, as in a
+working station. The game makes lights of them, so without a game even a working station is dark.
+
+A lift has a pair of `nav.link` for each two neighbouring stops. With two stops they are called `lift_a_top` and `lift_a_bottom`, with more `lift_a_1_top` and so
+on, counted from the top.
 
 **Missing in Interchange:** a marker for the place of a prop, and one for something to operate. BadFacility invents neither. Props are plain nodes with
 `extras.prop`, and switches, buttons and handles stand only in `facility.json`.
@@ -44,14 +48,14 @@ Points on the floor plan are `[x, z]`, points in space `[x, y, z]`. Ids are uniq
 | `ground.level` | Outlines to level, with `height` and a `soft` edge |
 | `ground.holes` | Outlines to leave out of the ground. Buildings cover at least `slack` metres more on each side |
 | `ground.clear` | Outlines without rocks and plants |
-| `rooms` | `kind` (room, corridor, vent, shaft, building), `job`, `department`, `floor`, `storeys`, `node`, box from `min` to `max`, `outline`, `roles`, and `sees`: the rooms to draw while standing in this one |
+| `rooms` | `kind` (room, corridor, vent, shaft, building), `job`, `department`, `floor`, `storeys`, `node`, box from `min` to `max`, `outline` (of a round hall too, with many corners), `roles`, and `sees`: the rooms to draw while standing in this one |
 | `ways` | Everything between two rooms. `between` has `null` for the open. `circuit`: needs that power. `opensByHandFrom`: from this room it opens without. `nodes`: its leaves |
-| `ways` of kind `lift`, `ladder` | They come last. `bottom`, `top`, and `facing`, the direction in which one looks while climbing. Hang the body about 0.5 m in front |
+| `ways` of kind `lift`, `ladder` | They come last. `bottom`, `top`, and `facing`, the direction in which one looks while climbing. Hang the body about 0.5 m in front. A lift has `stops`, the heights of its floors from the top down, and `rooms`, the room at each |
 | `circuits` | `source`, whether it is `on` at first, and what it `feeds` |
 | `controls` | `switch`, `button` and `handle`, with what each `works` |
-| `lamps` | `state`: emergency, off or broken. Strength in `candela` |
+| `lamps` | `state`: emergency, on, off or broken. Strength in `candela` |
 | `signs` | What stands above ground because of what lies below |
-| `buildings`, `fixtures` | Outlines and heights, for maps and for cover |
+| `buildings`, `fixtures` | Outlines and heights, for maps and for cover. The `ring` of a round hall is its balcony, and its outline that of the whole hall |
 | `places` | Where props belong, in the words of `badprops slot`. `way` is the direction the prop faces |
 | `walk` | Name of the map, its levels, and the bodies it was made for |
 | `proof` | Every rule with its result |

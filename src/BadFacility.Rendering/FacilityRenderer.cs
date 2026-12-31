@@ -190,7 +190,7 @@ public sealed unsafe class FacilityRenderer : IDisposable
         var rooms = f.Plan.Rooms.Where(r => r.Reaches(storey)).ToList();
         int x0 = rooms.Min(r => r.Bounds.X0) - 3, z0 = rooms.Min(r => r.Bounds.Z0) - 3, x1 = rooms.Max(r => r.Bounds.X1) + 3, z1 = rooms.Max(r => r.Bounds.Z1) + 3;
         var empty = new HashSet<(int, int)>();
-        foreach (var r in rooms) foreach (var c in r.Cells.Keys) empty.Add(c);
+        foreach (var r in rooms) { if (r.Circular) { for (int x = r.Bounds.X0; x < r.Bounds.X1; x++) for (int z = r.Bounds.Z0; z < r.Bounds.Z1; z++) empty.Add((x, z)); } else foreach (var c in r.Cells.Keys) empty.Add(c); }
         foreach (var w in f.Plan.Ways.Where(w => w.Level == storey && top < w.Top + w.Frame && top > w.Bottom))
         {
             var a = Area.Before(w.At - Compass.Flat(w.Facing) * 0.25f, w.Facing, w.Width + 0.2f, 0.5f);
@@ -217,8 +217,15 @@ public sealed unsafe class FacilityRenderer : IDisposable
         }
         foreach (var r in rooms)
         {
+            // Around a round hall, a fan in each corner of its square.
+            if (r.Circular) foreach (var e in r.Edges.Where((_, i) => i % (Room.Arcs + 1) != 0))
+            {
+                var m = r.Bounds.Metres;
+                Vector2 middle = (e.From + e.To) / 2, corner = new(middle.X > r.Middle.X ? m.X1 : m.X0, middle.Y > r.Middle.Y ? m.Z1 : m.Z0);
+                b.Triangle(Geo.Flat(e.From, top), Geo.Flat(e.To, top), Geo.Flat(corner, top), Vector3.UnitY, Material.Paint, color);
+            }
             // Half squares, where a corner is cut off.
-            foreach (var ((x, z), cell) in r.Cells.Where(c => c.Value != Cell.Full))
+            foreach (var ((x, z), cell) in r.Cells.Where(c => c.Value is not (Cell.Full or Cell.Part)))
             {
                 float a0 = Compass.Line(x), a1 = Compass.Line(x + 1), b0 = Compass.Line(z), b1 = Compass.Line(z + 1);
                 Vector3 wn = new(a0, top, b0), en = new(a1, top, b0), es = new(a1, top, b1), ws = new(a0, top, b1);

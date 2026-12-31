@@ -4,8 +4,11 @@ namespace BadFacility.Core;
 
 public enum RoomKind { Room, Corridor, Vent, Shaft, Building }
 
-/// <summary>How much of a square belongs to a room. The four halves are what a cut corner leaves; their name says which corner is gone.</summary>
-public enum Cell : byte { None, Full, NoWestNorth, NoEastNorth, NoEastSouth, NoWestSouth }
+/// <summary>
+/// How much of a square belongs to a room. The four halves are what a cut corner leaves; their name says which corner is gone.
+/// Part is a square that a round wall runs through.
+/// </summary>
+public enum Cell : byte { None, Full, NoWestNorth, NoEastNorth, NoEastSouth, NoWestSouth, Part }
 
 /// <summary>
 /// The four ways of the compass as numbers: 0 = +X east, 1 = +Z south, 2 = -X west, 3 = -Z north.
@@ -77,6 +80,10 @@ public sealed class Room(string id, string job, string department, RoomKind kind
     /// <summary>How many storeys it takes up, counted upwards. Shafts and staircases take two.</summary>
     public int Span { get; init; } = 1;
     public bool Reaches(int level) => level <= Level && level > Level - Span;
+    /// <summary>A round hall. It has a flat piece of wall in the middle of each side, and only there can it have openings.</summary>
+    public bool Circular { get; init; }
+    /// <summary>The radius of a round hall in metres, otherwise 0.</summary>
+    public float Radius { get; private set; }
     /// <summary>The shaft that opens into the floor of this room, if there is one.</summary>
     public Room? Hole { get; init; }
     public List<string> Roles { get; } = [];
@@ -89,13 +96,76 @@ public sealed class Room(string id, string job, string department, RoomKind kind
     public string Node => "room_" + Id;
     public Vector2 Middle => Bounds.Metres.Middle;
     /// <summary>Square metres.</summary>
-    public float Size => _cells.Values.Sum(c => c == Cell.Full ? 0.25f : 0.125f);
+    public float Size => Circular ? Edges.Sum(e => (e.From.X - Middle.X) * (e.To.Y - Middle.Y) - (e.To.X - Middle.X) * (e.From.Y - Middle.Y)) / 2 : _cells.Values.Sum(c => c == Cell.Full ? 0.25f : 0.125f);
 
     public Cell At(int x, int z) => _cells.GetValueOrDefault((x, z));
-    public bool Holds(Vector2 p) => At(Compass.SquareAt(p.X), Compass.SquareAt(p.Y)) != Cell.None;
+    public bool Holds(Vector2 p) => Circular ? Edges.All(e => Vector2.Dot(p - e.From, e.Inward) >= 0) : At(Compass.SquareAt(p.X), Compass.SquareAt(p.Y)) != Cell.None;
 
     public Room Fill(Rect r) { for (int x = r.X0; x < r.X1; x++) for (int z = r.Z0; z < r.Z1; z++) _cells[(x, z)] = Cell.Full; return Trace(); }
     public Room Fill(IEnumerable<(int, int)> squares) { foreach (var s in squares) _cells[s] = Cell.Full; return Trace(); }
+
+    /// <summary>Half the length of the flat piece of wall in the middle of each side: enough for a door, its frame and a lamp beside it.</summary>
+    public const float Flat = 2.25f;
+    /// <summary>Pieces of wall in each quarter of a round hall.</summary>
+    public const int Arcs = 8;
+
+    /// <summary>
+    /// Makes a plain square room round. Its edges are then, from the east side on, a flat piece and a quarter of the circle, four times.
+    /// The squares stay as a rough picture for everything that only wants to know what is free.
+    /// </summary>
+    public void MakeRound()
+    {
+        var m = Middle;
+        float half = Bounds.Metres.Width / 2;
+        Radius = MathF.Sqrt(half * half + Flat * Flat);
+        var corners = new List<Vector2>();
+        for (int side = 0; side < 4; side++)
+        {
+            Vector2 n = Compass.Flat(side), t = Compass.Flat(side + 1);
+            var quarter = new List<Vector2> { n * half + t * Flat, t * half + n * Flat };
+            // Halving a chord and pushing its middle out to the circle needs no angles.
+            while (quarter.Count <= Arcs)
+                for (int i = quarter.Count - 1; i > 0; i--) quarter.Insert(i, Vector2.Normalize(quarter[i - 1] + quarter[i]) * Radius);
+            corners.Add(m + n * half - t * Flat);
+            corners.AddRange(quarter.Take(Arcs).Select(q => m + q));
+        }
+        var edges = new List<Edge>();
+        for (int i = 0; i < corners.Count; i++)
+        {
+            Vector2 from = corners[i], to = corners[(i + 1) % corners.Count], along = (to - from) / Vector2.Distance(from, to);
+            edges.Add(new(from, to, new(-along.Y, along.X)));
+        }
+        Edges = edges;
+        foreach (var (x, z) in _cells.Keys.ToList())
+        {
+            var a = new Rect(x, z, x + 1, z + 1).Metres;
+            bool all = new[] { new Vector2(a.X0, a.Z0), new(a.X1, a.Z0), new(a.X1, a.Z1), new(a.X0, a.Z1) }.All(p => edges.All(e => Vector2.Dot(p - e.From, e.Inward) > -1e-3f));
+            if (all) continue;
+            if (Piece(x, z).Count >= 3) _cells[(x, z)] = Cell.Part; else _cells.Remove((x, z));
+        }
+    }
+
+    /// <summary>The corners of what a round wall leaves of a square, in order.</summary>
+    public List<Vector2> Piece(int x, int z)
+    {
+        var a = new Rect(x, z, x + 1, z + 1).Metres;
+        var piece = new List<Vector2> { new(a.X0, a.Z0), new(a.X1, a.Z0), new(a.X1, a.Z1), new(a.X0, a.Z1) };
+        foreach (var e in Edges)
+        {
+            var cut = new List<Vector2>();
+            for (int i = 0; i < piece.Count; i++)
+            {
+                Vector2 p = piece[i], q = piece[(i + 1) % piece.Count];
+                float dp = Vector2.Dot(p - e.From, e.Inward), dq = Vector2.Dot(q - e.From, e.Inward);
+                if (dp >= 0) cut.Add(p);
+                if (dp > 0 && dq < 0 || dp < 0 && dq > 0) cut.Add(p + (q - p) * (dp / (dp - dq)));
+            }
+            piece = cut;
+        }
+        float area = 0;
+        for (int i = 2; i < piece.Count; i++) area += MathF.Abs((piece[i - 1].X - piece[0].X) * (piece[i].Y - piece[0].Y) - (piece[i].X - piece[0].X) * (piece[i - 1].Y - piece[0].Y)) / 2;
+        return area > 1e-5f ? piece : [];
+    }
 
     /// <summary>Takes squares away again, for an L.</summary>
     public void Remove(Rect r) { for (int x = r.X0; x < r.X1; x++) for (int z = r.Z0; z < r.Z1; z++) _cells.Remove((x, z)); Trace(); }

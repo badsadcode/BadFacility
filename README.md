@@ -1,9 +1,19 @@
 # BadFacility
 
 Makes underground stations from a seed, with the lift house, ladder hut and exhaust stack that stand above them: one to three storeys, a generator hall,
-laboratories, big staircases, open halls, warehouses, octagonal rooms and diagonal corridors. A game gets glTF models, collision, a walking map and the plan as data.
+big staircases, open halls, halls full of racks, and a round hall two storeys high with a balcony and a machine in its middle. Rooms can be octagons and
+corridors diagonal. A game gets glTF models, collision, a walking map and the plan as data.
 
-A Bad Ideas Works tool. This is version 0.1, the first step of [the design](docs/design.md).
+A Bad Ideas Works tool. This is version 0.2 of [the design](docs/design.md).
+
+| Purpose | Its prize | In its round hall |
+| --- | --- | --- |
+| `laboratory` | Laboratory | A glass tank, with or without its inhabitant |
+| `military` | Armoury | A missile and its tower |
+| `shelter` | Seed vault | A water tank |
+| `power_station` | Switch room | A reactor |
+
+There are three styles, `industrial`, `bunker` and `clean`, and two conditions: `abandoned` begins in emergency light, in a `working` station the generator runs.
 
 ## Running it
 
@@ -15,8 +25,8 @@ dotnet run -c Release --project src/BadFacility.App
 
 - **Floor plan:** double-click a room to stand in it. Double-click a ladder shaft to climb.
 - **Cut open, All storeys, Outside:** drag to turn, right-drag to move, wheel to zoom.
-- **Walk:** W A S D, drag to look, E to use, Shift to run, C to crouch. On a ladder W and S climb. The first ride down uses up the batteries. The generator
-  brings light, lift and laboratory back; the ladders never need power.
+- **Walk:** W A S D, drag to look, E to use, Q to ride up, Shift to run, C to crouch. On a ladder W and S climb. The first ride down uses up the batteries. The generator
+  brings light, lift and locked doors back; the ladders never need power.
 
 The command line does the same without a window, `badfacility help` lists everything:
 
@@ -38,15 +48,16 @@ godot --path godot --headless --import
 godot --path godot --headless --fixed-fps 60
 ```
 
-Results of 2026-12-31: seeds 1 to 200 with two storeys all pass and all differ, 0.9 s each on 32 threads. With three storeys,
-seeds 1 to 60 pass and differ, 4.7 s each. In Godot, five stations with one to three storeys were walked through completely.
+Results of 2026-12-31 for version 0.2, over all purposes, styles and conditions, though not every combination of them: 600 stations with two storeys pass and
+differ, 1.5 to 1.8 s each on 32 threads; 160 with three storeys, 2.6 to 3.0 s each; 40 with one storey, 0.5 s each. In Godot, five stations with one to three storeys were walked through completely.
 
 ## What is missing
 
 - **The surface base.** The plan has a place for it and dice of its own, but only lift house, ladder hut and stack are built.
-- One purpose (laboratory), one style (industrial), one condition (abandoned), one size.
-- Truly round rooms and curved tunnels. Angles are always 45 degrees.
-- The lift stops at the ground and the first floor only.
+- Tools to change what was generated: choosing, moving or locking rooms by hand.
+- Sizes medium and large, more purposes, and the conditions wrecked, burnt and overgrown.
+- Curved tunnels, and round rooms other than the big hall.
+- In about one of five stations the lift ends at the first floor, on purpose.
 - Ramps, collapses, breakable walls, keys, decontamination, a way into BadCaves, heavy cargo.
 - Props. The places are in the files; the plain figures in the app are not. BadProps makes the real ones.
 

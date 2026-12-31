@@ -38,7 +38,7 @@ public sealed record Way(string Id, WayKind Kind, Room A, Room? B, Vector2 At, i
     /// <summary>Steel around an opening. Walls are cut this much wider, and the width above is what stays clear.</summary>
     public float Frame => Kind is WayKind.Vent or WayKind.Window ? 0.1f : 0.2f;
     /// <summary>The storey one is on when walking through.</summary>
-    public int Level => A.Level == 0 || B?.Level == 0 ? 0 : A.Level;
+    public int Level => A.Level == 0 || B?.Level == 0 ? 0 : Kind == WayKind.Landing ? B!.Level : A.Level;
     public bool Walkable => Kind != WayKind.Window;
     public bool HasLeaves => Kind is WayKind.Door or WayKind.Landing or WayKind.Entrance;
     public Room? Other(Room r) => r == A ? B : A;
@@ -48,11 +48,16 @@ public sealed record Way(string Id, WayKind Kind, Room A, Room? B, Vector2 At, i
     public int Into(Room r) => r == A ? Facing + 2 & 3 : Facing;
 }
 
+/// <summary>Where a lift stops: the room, and the height of its floor.</summary>
+public sealed record Stop(Room Room, float Height);
+
 /// <summary>One lift with all its stops, or one ladder from bottom to top. Each is a single thing, not one half above and one below.</summary>
 public sealed record Climb(string Id, bool Lift, Room From, Room To, Vector3 Bottom, Vector3 Top, int Facing)
 {
     public string? Circuit { get; init; }
     public Room? Shaft { get; init; }
+    /// <summary>All stops of a lift, the highest first. Empty for a ladder.</summary>
+    public Stop[] Stops { get; init; } = [];
     /// <summary>Metres per second.</summary>
     public float Speed { get; init; }
 }
@@ -67,6 +72,10 @@ public sealed record Fixture(string Id, string Kind, Room Room, Area Foot, float
 {
     /// <summary>How far above the floor it begins.</summary>
     public float Above { get; init; }
+    /// <summary>The machine in the middle of a round hall. It is round itself, and its rectangle lies around it.</summary>
+    public bool Machine => Kind is "tank" or "missile" or "cistern" or "reactor";
+    /// <summary>What nobody can see past, or null.</summary>
+    public Area? Blocks => Machine ? Foot.Grow(-0.16f * Foot.Width) : Kind is "rack" or "pillar" or "turbine" ? Foot.Grow(-0.26f) : null;
 }
 
 /// <summary>
@@ -116,6 +125,8 @@ public sealed class Plan(Recipe recipe)
 
     public Room Room(string id) => Rooms.First(r => r.Id == id);
     public Fixture Fixture(string kind) => Fixtures.First(f => f.Kind == kind);
+    /// <summary>Where the first ride down ends, whatever other stops the lift has.</summary>
+    public Room Arrival => Room("lift_lobby");
     public Climb Lift => Climbs.First(c => c.Id == "lift_a");
     public Climb Ladder => Climbs.First(c => c.Id == "ladder_a");
     public IEnumerable<Way> WaysOf(Room r) => Ways.Where(w => w.A == r || w.B == r);

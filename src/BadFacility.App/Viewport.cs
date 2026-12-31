@@ -149,7 +149,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     // ---------------------------------------------------------------- walking
 
-    private static bool Walks(Key k) => k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.LeftShift or Key.C or Key.E;
+    private static bool Walks(Key k) => k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.LeftShift or Key.C or Key.E or Key.Q;
 
     protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); Press(e); }
     protected override void OnKeyUp(KeyEventArgs e) { base.OnKeyUp(e); Release(e); }
@@ -159,7 +159,9 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     {
         if (!Walking || !Walks(e.Key) || e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
         e.Handled = true;
-        if (_keys.Add(e.Key) && e.Key == Key.E) _visit?.Use();
+        if (!_keys.Add(e.Key)) return;
+        if (e.Key == Key.E) _visit?.Use();
+        if (e.Key == Key.Q) _visit?.UseUp();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e) { base.OnLostFocus(e); _keys.Clear(); }
@@ -177,7 +179,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         var way = new Vector2(s, -c) * ahead + new Vector2(c, s) * side;
         visit.Step(new Wish(way, visit.OnLadder ? ahead : 0, _keys.Contains(Key.LeftShift), _keys.Contains(Key.C)), time);
         _eyes += (visit.Height - Eyes - _eyes) * MathF.Min(1, time * 10);
-        Walked?.Invoke(visit.Offer(), visit.Room is { } r ? PlanDrawing.Words(r.Id) : "outside", visit.Said);
+        Walked?.Invoke(visit.OfferUp() is { } up ? $"{visit.Offer()} · Q: {up}" : visit.Offer(), visit.Room is { } r ? PlanDrawing.Words(r.Id) : "outside", visit.Said);
         RequestNextFrameRendering();
     }
 

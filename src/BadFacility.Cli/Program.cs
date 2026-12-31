@@ -25,6 +25,9 @@ internal static class Commands
           badfacility help
 
         Settings that stand in for a recipe file, or change one:
+          --purpose NAME      laboratory, military, shelter, power_station
+          --style NAME        industrial, bunker, clean
+          --condition NAME    abandoned, working
           --depth 1..3        storeys below ground (2)
           --floor-depth 12..15  how deep the first one lies, in metres (14)
           --damage 0..1       dirt, rubble and broken lamps (0.4)
@@ -57,7 +60,7 @@ internal static class Commands
             string key = args[i][2..];
             options[key] = flags.Contains(key) ? "yes" : i + 1 < args.Length ? args[++i] : throw new ArgumentException($"--{key} needs a value.");
         }
-        string[] known = [.. flags, "depth", "floor-depth", "damage", "loops", "angles", "color", "text", "name", "look", "storey", "cut", "room", "yaw", "pitch", "size", "lod", "eye", "at"];
+        string[] known = [.. flags, "purpose", "style", "condition", "depth", "floor-depth", "damage", "loops", "angles", "color", "text", "name", "look", "storey", "cut", "room", "yaw", "pitch", "size", "lod", "eye", "at"];
         if (options.Keys.FirstOrDefault(k => !known.Contains(k)) is { } odd) throw new ArgumentException($"There is no --{odd}. Try: badfacility help");
         string Word(int i, string what) => i < words.Count ? words[i] : throw new ArgumentException($"Missing: {what}. Try: badfacility help");
         float Number(string key, float usual) => options.TryGetValue(key, out var v) ? float.TryParse(v, out float n) ? n : throw new ArgumentException($"--{key} needs a number.") : usual;
@@ -68,6 +71,7 @@ internal static class Commands
             return (r with
             {
                 Depth = (int)Number("depth", r.Depth), FloorDepth = Number("floor-depth", r.FloorDepth), Damage = Number("damage", r.Damage), Loops = Number("loops", r.Loops), Angles = Number("angles", r.Angles),
+                Purpose = options.GetValueOrDefault("purpose", r.Purpose), Style = options.GetValueOrDefault("style", r.Style), Condition = options.GetValueOrDefault("condition", r.Condition),
                 OwnerColor = options.GetValueOrDefault("color", r.OwnerColor), OwnerText = options.GetValueOrDefault("text", r.OwnerText), Name = options.GetValueOrDefault("name", r.Name),
             }).Check();
         }
@@ -160,7 +164,7 @@ internal static class Commands
         if (look == Look.Inside)
         {
             var visit = new Visit(f);
-            visit.SetPower(options.ContainsKey("power"));
+            visit.SetPower(options.ContainsKey("power") || recipe.Works);
             string id = options.GetValueOrDefault("room", "generator_hall");
             var room = f.Plan.Rooms.FirstOrDefault(r => r.Id == id) ?? throw new ArgumentException($"There is no room '{id}'. There is: {string.Join(", ", f.Plan.Rooms.Select(r => r.Id))}.");
             view = View.Stand(f, room, width, height, visit);

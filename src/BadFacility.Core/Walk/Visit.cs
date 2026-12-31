@@ -38,9 +38,10 @@ public sealed class Visit
     public float Height => Crouched ? Person.Crouched : Person.Height;
     public string Said { get; private set; } = "";
 
-    public Visit(Facility f, bool power = true)
+    /// <param name="running">Whether the generator runs. Without a word it does so in a working station.</param>
+    public Visit(Facility f, bool power = true, bool? running = null)
     {
-        (_f, Person, Power) = (f, f.Recipe.Person, power);
+        (_f, Person, Power, Started) = (f, f.Recipe.Person, power, power && (running ?? f.Recipe.Works));
         foreach (var p in f.Parts)
             if (p.Move is null) _fixed.Add(p.Solid, p.At);
             else { var m = _movers[p.Name] = new(p); m.Soup.Add(p.Solid); }
@@ -76,17 +77,30 @@ public sealed class Visit
     /// <summary>What the E key would do here, in words, or null.</summary>
     public string? Offer() => Find()?.Text;
     public void Use() { if (Find() is { } o) o.Do(); }
+    /// <summary>What the Q key would do: only in the lift, which has two ways to go.</summary>
+    public string? OfferUp() => InCar() && Power && Next(-1) is { } stop ? "ride up to " + Floor(stop) : null;
+    public void UseUp() { if (InCar() && Power && Next(-1) is { } stop) Ride(stop.Height); }
+
+    /// <summary>The stop above (-1) or below (1) the one the car stands at or rides to, or null at the end.</summary>
+    private Stop? Next(int step)
+    {
+        var stops = _f.Plan.Lift.Stops;
+        float goal = _f.Plan.Lift.Bottom.Y + _car.Goal;
+        int here = Array.IndexOf(stops, stops.MinBy(s => MathF.Abs(s.Height - goal)));
+        return stops.ElementAtOrDefault(here + step);
+    }
+    private static string Floor(Stop s) => s.Room.Level == 0 ? "the ground" : $"floor {s.Room.Level}";
 
     private (string Text, Action Do)? Find()
     {
         var hand = Feet + Vector3.UnitY * 1.1f;
         if (_ladder is not null) return ("let go", () => { _ladder = null; });
-        if (InCar()) return Power ? ("ride " + (_car.Goal > 1 ? "down" : "up"), () => Send(_car.Goal > 1 ? 0 : _car.Part.Move!.Max)) : ("the lift has no power", () => { });
+        if (InCar()) return !Power ? ("the lift has no power", () => { }) : Next(1) is { } stop ? ("ride down to " + Floor(stop), () => Ride(stop.Height)) : ("this is the lowest stop", () => { });
         foreach (var c in _f.Plan.Controls.OrderBy(c => Vector3.Distance(c.At, hand)))
         {
             if (Vector3.Distance(c.At, hand) > 1.7f) break;
-            if (c.Kind == "switch") return Started ? ("the generator runs", () => { }) : ("start the generator", () => { Power = Started = true; Said = "The generator runs. Lamps, lift and laboratory have power."; });
-            if (c.Kind == "button") return Power ? ("call the lift", () => Send(c.At.Y > _f.Plan.FloorBelow + 5 ? _car.Part.Move!.Max : 0)) : ("the lift has no power", () => { });
+            if (c.Kind == "switch") return Started ? ("the generator runs", () => { }) : ("start the generator", () => { Power = Started = true; Said = "The generator runs. Lamps, lift and locked doors have power."; });
+            if (c.Kind == "button") return Power ? ("call the lift", () => Ride(c.At.Y - 1.25f)) : ("the lift has no power", () => { });
             // A handle is only in reach from its own side.
             if (Room == _f.Plan.Ways.First(w => w.Id == c.Works).Release) return ("open by hand", () => _open.Add(c.Works));
         }
@@ -98,8 +112,8 @@ public sealed class Visit
         return ("open the door", () => _open.Add(door.Id));
     }
 
-    /// <summary>Sends the lift: 0 is below. Only with power.</summary>
-    public void Send(float rest) { if (Power) _car.Goal = rest; }
+    /// <summary>Sends the lift to the stop that is nearest to this height. Only with power.</summary>
+    public void Ride(float height) { if (Power) _car.Goal = _f.Plan.Lift.Stops.MinBy(s => MathF.Abs(s.Height - height))!.Height - _f.Plan.Lift.Bottom.Y; }
     /// <summary>Opens a door as if somebody had done it, if that is possible from this room.</summary>
     public bool Open(Way w) { if (w.Circuit is not null && !Power && Room != w.Release) return false; _open.Add(w.Id); return true; }
     public void Start() => Power = Started = true;
@@ -176,14 +190,14 @@ public sealed class Visit
     {
         static float Toward(float from, float to, float by) => MathF.Abs(to - from) <= by ? to : from + MathF.Sign(to - from) * by;
         bool inside = InCar(), moved = CarMoves;
-        // The doors at both ends have to be shut before it leaves. A ride that has begun is always finished, so nobody hangs between floors.
+        // The doors at all stops have to be shut before it leaves. A ride that has begun is always finished, so nobody hangs between floors.
         var landings = _f.Plan.Ways.Where(w => w.Kind == WayKind.Landing).ToList();
         if (moved && landings.All(w => _movers[w.Id + "_leaf_a"].Rest < 0.01f))
         {
             float was = _car.Rest;
             _car.Rest = Toward(_car.Rest, _car.Goal, _f.Plan.Lift.Speed * time);
             if (inside) Feet += Vector3.UnitY * (_car.Rest - was);
-            if (!CarMoves && _car.Rest < 0.01f && inside && PowerFails && !Started && Power) { Power = false; Said = "The power is gone. The generator is somewhere down here, and the ladder needs no power."; }
+            if (!CarMoves && _car.At.Y < -1 && inside && PowerFails && !Started && Power) { Power = false; Said = "The power is gone. The generator is somewhere down here, and the ladder needs no power."; }
         }
         foreach (var w in _f.Plan.Ways.Where(w => w.HasLeaves))
         {

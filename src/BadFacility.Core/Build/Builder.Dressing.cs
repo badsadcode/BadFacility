@@ -28,6 +28,8 @@ public sealed partial class Builder
             foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open or WayKind.Landing))
             {
                 var other = w.Other(r)!;
+                // On the balcony of a round hall the floor is that of the door, not that of the room.
+                float floor = w.Bottom;
                 var lines = new List<string>();
                 if (other.Job == "stairwell") lines.AddRange(["STAIRS", w.Level < other.Level ? "DOWN" : "UP"]);
                 else if (other.Kind == RoomKind.Room) lines.AddRange(other.Job.ToUpperInvariant().Split('_'));
@@ -42,6 +44,7 @@ public sealed partial class Builder
                     var front = Geo.Flat(e.Inward, 0);
                     var right = Vector3.Cross(Vector3.UnitY, front);
                     bool sameWay = right.X * e.Along.X + right.Z * e.Along.Y > 0;
+                    bool placed = false;
                     foreach (bool after in new[] { true, false })
                     {
                         var text = exit ? [.. lines, (after == sameWay ? "<" : "") + "EXIT" + (after == sameWay ? "" : ">")] : lines.ToArray();
@@ -54,7 +57,18 @@ public sealed partial class Builder
                         var left = Geo.Flat(e.From + e.Along * (sameWay ? s0 : s1), w.Bottom + 2.4f);
                         _names.Add(new(r, text, left, front, high, _dark * 0.7f));
                         _keepWall.Add((Geo.Flat(e.From + e.Along * (s0 + s1) / 2, w.Bottom + 2), wide / 2));
+                        placed = true;
                         break;
+                    }
+                    // The flat wall of a round hall is too short, so the name goes over the door, above the cables.
+                    if (!placed && r.Circular)
+                    {
+                        var text = exit ? [.. lines, "EXIT"] : lines.ToArray();
+                        for (int i = 0; i < text.Length; i++)
+                        {
+                            float wide = Letters.Width(text[i], high * 1.3f), s = (hole.From + hole.To) / 2 - wide / 2 * (sameWay ? 1 : -1);
+                            _names.Add(new(r, [text[i]], Geo.Flat(e.From + e.Along * s, floor + 3.65f + (text.Length - 1 - i) * high * 1.8f), front, high * 1.3f, _dark * 0.7f));
+                        }
                     }
                 }
             }
@@ -235,7 +249,7 @@ public sealed partial class Builder
         {
             string id = $"lamp_{r.Id}_{i + 1}";
             // At least one lamp in each room still works.
-            bool broken = rng.Chance(_plan.Recipe.Damage * 0.65f) && i > 0;
+            bool broken = rng.Chance(_plan.Recipe.Wear * 0.65f) && i > 0;
             float drop = broken && rng.Chance(0.6f) ? rng.Between(0.3f, 0.7f) : 0;
             Vector3 at = Geo.Flat(spots[i], y), way = (alongX ? Vector3.UnitX : Vector3.UnitZ) * (shape.Length / 2), low = at + way - Vector3.UnitY * drop;
             b.Beam(at - way, low, 0.24f, 0.08f, Material.Metal, _dark, Vector3.UnitY);
@@ -250,7 +264,7 @@ public sealed partial class Builder
                 continue;
             }
             b.Beam(at - way * 0.92f - Vector3.UnitY * 0.045f, at + way * 0.92f - Vector3.UnitY * 0.045f, 0.1f, 0.03f, Material.Paint, new(0.3f, 0.31f, 0.31f), Vector3.UnitY);
-            Glow(id, r, tube, (g, o) => g.Beam(-way * 0.92f, way * 0.92f, 0.11f, 0.05f, Material.Glow, Geo.Linear(shape.Color), Vector3.UnitY), new(id, r, tube, -Vector3.UnitY, "off", "main", shape.Color, shape.Candela * (hall ? 2.2f : 1), shape.Range * (hall ? 1.5f : 1)));
+            Glow(id, r, tube, (g, o) => g.Beam(-way * 0.92f, way * 0.92f, 0.11f, 0.05f, Material.Glow, Geo.Linear(shape.Color), Vector3.UnitY), new(id, r, tube, -Vector3.UnitY, MainState, "main", shape.Color, shape.Candela * (hall ? 2.2f : 1), shape.Range * (hall ? 1.5f : 1)));
         }
 
         // Emergency lamps beside the doors. They have a battery of their own.
@@ -270,7 +284,7 @@ public sealed partial class Builder
                 Vector3 Corner(float a, float h, float d) => at + t * a + Vector3.UnitY * h + front * d;
                 b.Box(Vector3.Min(Corner(-0.15f, -0.09f, 0), Corner(0.15f, 0.09f, 0.13f)), Vector3.Max(Corner(-0.15f, -0.09f, 0), Corner(0.15f, 0.09f, 0.13f)), Material.Metal, _dark);
                 var glow = at + front * 0.16f;
-                Glow(id, r, glow, (g, o) => { Vector3 p = Corner(-0.12f, -0.06f, 0.13f) - o, q = Corner(0.12f, 0.06f, 0.18f) - o; g.Box(Vector3.Min(p, q), Vector3.Max(p, q), Material.Glow, Geo.Linear(shape.EmergencyColor)); }, new(id, r, glow, front, "emergency", "emergency", shape.EmergencyColor, shape.EmergencyCandela * (hall ? 2 : 1), shape.EmergencyRange * (hall ? 1.6f : 1)));
+                Glow(id, r, glow, (g, o) => { Vector3 p = Corner(-0.12f, -0.06f, 0.13f) - o, q = Corner(0.12f, 0.06f, 0.18f) - o; g.Box(Vector3.Min(p, q), Vector3.Max(p, q), Material.Glow, Geo.Linear(shape.EmergencyColor)); }, new(id, r, glow, front, _plan.Recipe.Works ? "off" : "emergency", "emergency", shape.EmergencyColor, shape.EmergencyCandela * (hall ? 2 : 1), shape.EmergencyRange * (hall ? 1.6f : 1)));
                 break;
             }
         }
@@ -280,6 +294,14 @@ public sealed partial class Builder
     private static List<Vector2> LampSpots(Room r, float spacing)
     {
         var spots = new List<Vector2>();
+        if (r.Circular)
+        {
+            // A ring of them between the machine and the wall.
+            float far = r.Radius * 0.62f;
+            int many = Math.Max(6, (int)MathF.Round(2 * Geo.Pi * far / spacing));
+            for (int i = 0; i < many; i++) { float turn = (i + 0.5f) * 2 * Geo.Pi / many; spots.Add(r.Middle + new Vector2(Geo.Cos(turn), Geo.Sin(turn)) * far); }
+            return spots;
+        }
         if (r.Kind != RoomKind.Corridor)
         {
             var m = r.Bounds.Metres;
@@ -307,7 +329,7 @@ public sealed partial class Builder
     {
         var rng = Rng.For(_seed, "rubble " + r.Id);
         var b = On(r).Mesh;
-        int heaps = (int)(r.Size * _plan.Recipe.Damage * 0.07f + rng.Next());
+        int heaps = (int)(r.Size * _plan.Recipe.Wear * 0.07f + rng.Next());
         for (int h = 0; h < heaps; h++)
         {
             var e = rng.Pick(r.Edges);

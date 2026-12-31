@@ -23,24 +23,25 @@ public sealed partial class Planner
     /// <summary>The storey that is being planned.</summary>
     private int _level = 1;
     private int _corridors, _doors, _vents;
+    private readonly Purpose _purpose;
 
     /// <param name="surface">Only for a test: other random numbers for the surface half. They must not change anything below.</param>
     public static Plan Make(Recipe recipe, ulong? surface = null)
     {
         recipe.Check();
         var rejected = new SortedDictionary<string, int>();
-        (Plan? Plan, string Why) Try(int layout, int lower, int depth)
+        (Plan? Plan, string Why) Try(int layout, int[] lower)
         {
             string why;
             try
             {
-                var plan = new Planner(recipe, layout, lower, depth, surface ?? recipe.Seed)._plan;
+                var plan = new Planner(recipe, layout, lower, surface ?? recipe.Seed)._plan;
                 plan.Checks = PlanProof.Run(plan);
                 if (plan.Checks.All(c => c.Passed)) return (plan, "");
                 why = "proof: " + plan.Checks.First(c => !c.Passed).Id;
             }
             catch (Stuck e) { why = "no room for " + e.Message; }
-            return (null, depth > 1 ? "below, " + why : why);
+            return (null, lower.Length > 0 ? $"storey {lower.Length + 1}, {why}" : why);
         }
         // Tries several at once, but always takes the first good one in order, so the number of processors changes nothing.
         (Plan? Plan, int Index) FirstOf(int from, int most, Func<int, (Plan?, string)> attempt)
@@ -60,10 +61,17 @@ public sealed partial class Planner
         }
         for (int next = 0; next < MostLayouts;)
         {
-            // First a good first floor on its own, then storeys below that suit it. That is much quicker than hoping for both at once.
-            var (plan, layout) = FirstOf(next, MostLayouts, i => Try(i, 0, 1));
+            // First a good first floor on its own, then one storey after the other that suits those above it. That is much quicker than
+            // hoping for all at once.
+            var (plan, layout) = FirstOf(next, MostLayouts, i => Try(i, []));
             next = layout + 1;
-            if (plan is not null && recipe.Depth > 1) plan = FirstOf(0, MostLower, i => Try(layout, i, recipe.Depth)).Plan;
+            int[] lower = [];
+            while (plan is not null && lower.Length + 1 < recipe.Depth)
+            {
+                var good = lower;
+                (plan, int index) = FirstOf(0, MostLower, i => Try(layout, [.. good, i]));
+                lower = [.. good, index];
+            }
             if (plan is null) continue;
             Sight.Fill(plan);
             foreach (var (k, n) in rejected) plan.Rejected[k] = n;
@@ -72,13 +80,19 @@ public sealed partial class Planner
         throw new NoLayoutException(recipe.Seed, rejected);
     }
 
-    private Planner(Recipe recipe, int layout, int lower, int depth, ulong surface)
+    /// <param name="lower">A number for each storey below the first. Those that are not decided yet are missing, and the station ends above them.</param>
+    private Planner(Recipe recipe, int layout, int[] lower, ulong surface)
     {
-        (_recipe, _plan) = (recipe, new Plan(recipe));
+        int depth = lower.Length + 1;
+        (_recipe, _plan, _purpose) = (recipe, new Plan(recipe), Purpose.Get(recipe.Purpose));
         _taken = [.. Enumerable.Range(0, depth + 1).Select(_ => new HashSet<(int, int)>())];
         // Each half draws from its own numbers, so switching one on never moves a wall of the other.
         _rng = Rng.For(recipe.Seed, $"underground {layout}");
-        Underground(depth, Rng.For(recipe.Seed, $"below {layout} {lower}"));
+        // Things that concern several storeys are the same however many of them stand already.
+        var deep = Rng.For(recipe.Seed, $"deep {layout}");
+        if (deep.Chance(0.8f)) _liftTo = depth;
+        if (recipe.Depth > 1) _roundOn = deep.Whole(2, recipe.Depth);
+        Underground(depth, level => Rng.For(recipe.Seed, $"below {layout} {string.Join(' ', lower.Take(level - 1))}"));
         _level = 1;
         Surface(Rng.For(surface, $"surface {layout}"));
         Wire();
@@ -87,12 +101,14 @@ public sealed partial class Planner
 
     // ---------------------------------------------------------------- the underground half
 
-    private void Underground(int depth, Rng lower)
+    private void Underground(int depth, Func<int, Rng> below)
     {
         float deep = _plan.FloorBelow;
-        // The lift is the origin of everything. Its shaft goes through both halves.
+        // The lift is the origin of everything. Its shaft goes through both halves, and in most stations down to the lowest storey.
         int half = LiftShaft / 2;
-        var shaft = Take(new Room("lift_shaft", "lift_shaft", "entrance", RoomKind.Shaft, deep, _recipe.FloorDepth + Plan.Sill + 3.6f) { Span = 2 }.Fill(new Rect(-half, -half, half + 1, half + 1)));
+        float pit = FloorOf(_liftTo);
+        var shaft = Take(new Room("lift_shaft", "lift_shaft", "entrance", RoomKind.Shaft, pit, Plan.Sill + 3.6f - pit) { Level = _liftTo, Span = _liftTo + 1 }.Fill(new Rect(-half, -half, half + 1, half + 1)));
+        for (int level = 2; level <= _liftTo; level++) Take(shaft, level);
 
         var lobby = Attach(shaft, NewRoom("lift_lobby", "entrance", 4.0f), (13, 17), (15, 23), WayKind.Landing);
         // The guard post stands in the way of everybody, or beside the corridor with an eye on it.
@@ -135,11 +151,17 @@ public sealed partial class Planner
                     store = Attach(_rng.Pick(new[] { spine, guard, lobby, control, ladderRoom ?? hall }), NewRoom("store", "technical", 3.6f), (11, 16), (12, 19), WayKind.Door);
                     break;
                 default:
-                    lab = Attach(_rng.Pick(new[] { hall, spine, ladderRoom ?? hall, hall }), NewRoom("laboratory", "research", 3.6f), (13, 18), (15, 22), WayKind.Door, "main");
+                    lab = Attach(_rng.Pick(new[] { hall, spine, ladderRoom ?? hall, hall }), _purpose.Prize, "main");
                     break;
             }
 
         var well = Attach(ladderRoom!, new Room("ladder_shaft", "ladder_shaft", "technical", RoomKind.Shaft, deep, _recipe.FloorDepth + Plan.Sill) { Span = 2 }, (LadderShaft, LadderShaft), (LadderShaft, LadderShaft), WayKind.Open, narrow: true);
+
+        // One or two rooms that show what this place was for. Where they find no wall, it does without.
+        var extras = _purpose.Extras.ToList();
+        _rng.Shuffle(extras);
+        var more = new List<Room>();
+        foreach (var wish in extras.Take(_rng.Whole(1, 2))) try { more.Add(Attach(_rng.Pick(new[] { spine, lobby, ladderRoom!, guard }), wish)); } catch (Stuck) { }
 
         // A control room without any door is a museum piece.
         if (!controlDoor && !_plan.WaysOf(control).Any(w => w.Walkable)) Corridor(control, _rng.Pick(new[] { guard, lobby, spine, store! }), needed: true);
@@ -161,14 +183,13 @@ public sealed partial class Planner
 
         // The storeys below draw from numbers of their own.
         var own = _rng;
-        _rng = lower;
         var above = new List<Room> { lobby, guard, store!, ladderRoom! };
         if (spine.Kind == RoomKind.Corridor) above.Add(spine);
-        for (int level = 2; level <= depth; level++) { Lower(level, above); above = _lowest; }
-        FinishLower();
+        for (int level = 2; level <= depth; level++) { _rng = below(level); Lower(level, above); above = _lowest; }
+        if (depth > 1) FinishLower();
         (_rng, _level) = (own, 1);
 
-        foreach (var room in new[] { lobby, guard, control, store!, lab!, ladderRoom! }) Shape(room);
+        foreach (var room in new[] { lobby, guard, control, store!, lab!, ladderRoom! }.Concat(more)) Shape(room);
         HallFixtures(hall);
         // The hall keeps the corners where its catwalk ends.
         Bevel(hall, _rng.Chance(_recipe.Angles) ? 0.25f : 0, [.. Needs(hall), .. _plan.Fixtures.Where(f => f.Room == hall).Select(f => f.Foot.Grow(f.Kind == "generator" ? 1.6f : 0.9f))]);
@@ -178,7 +199,9 @@ public sealed partial class Planner
         var sides = Enumerable.Range(0, 4).Where(d => d != open).ToList();
         int facing = _rng.Pick(sides);
         var wall = well.Middle + Compass.Flat(facing) * (LadderShaft * Compass.Square / 2 - 0.12f);
-        _plan.Climbs.Add(new("lift_a", true, lobby, lobby, new(0, deep, 0), new(0, Plan.Sill, 0), _plan.Ways.First(w => w.Kind == WayKind.Landing).Facing) { Circuit = "main", Shaft = shaft, Speed = 2 });
+        // The surface half adds the uppermost stop.
+        Stop[] stops = [.. _plan.Ways.Where(w => w.Kind == WayKind.Landing).Select(w => new Stop(w.B!, w.Bottom)).OrderByDescending(s => s.Height)];
+        _plan.Climbs.Add(new("lift_a", true, stops[^1].Room, lobby, new(0, pit, 0), new(0, Plan.Sill, 0), _plan.Ways.First(w => w.Kind == WayKind.Landing).Facing) { Circuit = "main", Shaft = shaft, Speed = 2, Stops = stops });
         _plan.Climbs.Add(new("ladder_a", false, well, well, Geo.Flat(wall, deep), Geo.Flat(wall, Plan.Sill), facing) { Shaft = well });
         _plan.Fixtures.Add(new("landing_a", "landing", well, Area.Before(well.Middle - Compass.Flat(facing) * (LadderShaft * Compass.Square / 2), facing, LadderShaft * Compass.Square, 1.2f), 0.1f, facing) { Above = _recipe.FloorDepth / 2 });
 
@@ -191,6 +214,8 @@ public sealed partial class Planner
     private float FloorOf(int level) => _plan.FloorBelow - (level - 1) * Storey;
     private static string Named(string id, int level) => level == 1 ? id : $"{id}_{level}";
     private Room NewRoom(string job, string department, float height) => new(Named(job, _level), job, department, RoomKind.Room, FloorOf(_level), height) { Level = _level };
+    /// <summary>A room as the purpose wants it, behind a door.</summary>
+    private Room Attach(Room parent, RoomWish wish, string? circuit = null) => Attach(parent, NewRoom(wish.Job, wish.Department, wish.Height), wish.Along, wish.Across, WayKind.Door, circuit);
     private Room NewCorridor(float height) => new($"corridor_{++_corridors}", "corridor", "technical", RoomKind.Corridor, FloorOf(_level), height) { Level = _level };
 
     private Room Take(Room r) { Take(r, _level); return _plan.Add(r); }
@@ -220,6 +245,8 @@ public sealed partial class Planner
     private Room Attach(Room parent, Room room, (int Min, int Max) along, (int Min, int Max) across, WayKind kind, string? circuit = null, bool narrow = false, bool wide = false, bool middle = false, Func<Rect, int, bool>? also = null)
     {
         int deep = _rng.Whole(along.Min, along.Max), broad = _rng.Whole(across.Min, across.Max);
+        // Round halls are as wide as long, and odd, so that the middle of a side is the middle of a square.
+        if (room.Circular) deep = broad = deep | 1;
         var (width, _, _) = Dimensions(kind, narrow, wide);
         int reach = Reach(width + 0.4f);
         var p = parent.Bounds;
@@ -238,9 +265,9 @@ public sealed partial class Planner
                     _ => new Rect(start, p.Z0 - 1 - deep, start + broad, p.Z0 - 1),
                 };
                 int from = Math.Max(low, start) + reach, to = Math.Min(high, start + broad) - 1 - reach;
-                // A shaft and a corridor have their opening in the middle.
-                if (parent.Kind == RoomKind.Shaft) from = to = from <= (low + high - 1) / 2 && (low + high - 1) / 2 <= to ? (low + high - 1) / 2 : int.MaxValue;
-                if (middle || room.Kind is RoomKind.Shaft or RoomKind.Corridor) { int m = start + broad / 2; if (m < from || m > to) continue; from = to = m; }
+                // A shaft, a corridor and a round hall have their opening in the middle.
+                if (parent.Kind == RoomKind.Shaft || parent.Circular) from = to = from <= (low + high - 1) / 2 && (low + high - 1) / 2 <= to ? (low + high - 1) / 2 : int.MaxValue;
+                if (middle || room.Circular || room.Kind is RoomKind.Shaft or RoomKind.Corridor) { int m = start + broad / 2; if (m < from || m > to) continue; from = to = m; }
                 if (from == int.MaxValue || !Free(r.Grow(1)) || also?.Invoke(r, way) == false) continue;
                 for (int c = from; c <= to; c++) if (Roomy(parent, way, c, kind, narrow, wide)) places.Add((r, way, c));
             }
@@ -248,6 +275,12 @@ public sealed partial class Planner
         if (places.Count == 0) throw new Stuck(room.Job);
         var (rect, facing, opening) = _rng.Pick(places);
         Take(room.Fill(rect));
+        if (room.Circular)
+        {
+            // Its corners stay taken: a door in rock that thin would lead nowhere good.
+            for (int up = 1; up < room.Span; up++) Take(room, _level - up);
+            room.MakeRound();
+        }
         Open(parent, room, facing, opening, kind, circuit, narrow, wide: wide);
         return room;
     }
@@ -265,7 +298,8 @@ public sealed partial class Planner
         float plane = way switch { 0 => b.X1, 1 => b.Z1, 2 => b.X0, _ => b.Z0 };
         foreach (var w in _plan.WaysOf(room))
         {
-            if ((w.Into(room) + 2 & 3) != way) continue;
+            // The doors of a lift on other storeys lie above or below each other.
+            if ((w.Into(room) + 2 & 3) != way || room.Kind == RoomKind.Shaft && w.Level != _level) continue;
             var face = w.Face(room);
             if (MathF.Abs((way % 2 == 0 ? face.X : face.Y) - plane) > 0.1f && room.Kind != RoomKind.Corridor) continue;
             float far = MathF.Abs((way % 2 == 0 ? face.Y : face.X) - square * Compass.Square), other = Dimensions(w.Kind, w.Width < 2).Pocket;
@@ -276,15 +310,18 @@ public sealed partial class Planner
 
     private Way Open(Room a, Room b, int facing, int square, WayKind kind, string? circuit = null, bool narrow = false, float? plane = null, bool wide = false)
     {
+        // The first room of an opening is the one whose floor it lies on. A hall of two storeys has its upper doors far above its own.
+        if (a.Kind != RoomKind.Shaft && a.Level != _level && b.Level == _level) return Open(b, a, facing + 2 & 3, square, kind, circuit, narrow, plane, wide);
         var (width, height, _) = Dimensions(kind, narrow, wide);
         var m = a.Bounds.Metres;
         float wall = plane ?? facing switch { 0 => m.X1 + 0.25f, 1 => m.Z1 + 0.25f, 2 => m.X0 - 0.25f, _ => m.Z0 - 0.25f }, along = square * Compass.Square;
-        string id = kind switch { WayKind.Door => $"door_{++_doors}", WayKind.Window => "window_1", WayKind.Vent => $"vent_1_{(char)('a' + _vents++)}", WayKind.Landing => "landing_below", _ => $"opening_{_plan.Ways.Count(w => w.Kind == WayKind.Open) + 1}" };
+        string id = kind switch { WayKind.Door => $"door_{++_doors}", WayKind.Window => "window_1", WayKind.Vent => $"vent_1_{(char)('a' + _vents++)}", WayKind.Landing => Named("landing_below", _level), _ => $"opening_{_plan.Ways.Count(w => w.Kind == WayKind.Open) + 1}" };
         float roll = _rng.Next();
-        string state = circuit is not null ? "locked" : kind switch { WayKind.Door => roll < 0.4f ? "open" : roll < 0.8f ? "shut" : "broken", WayKind.Landing => "shut", _ => "open" };
+        string worn = _recipe.Works ? "shut" : "broken";
+        string state = circuit is not null ? "locked" : kind switch { WayKind.Door => roll < 0.4f ? "open" : roll < 0.8f ? "shut" : worn, WayKind.Landing => "shut", _ => "open" };
         return _plan.Add(new Way(id, kind, a, b, facing % 2 == 0 ? new(wall, along) : new(along, wall), facing, width, height)
         {
-            Sill = kind == WayKind.Window ? 1.0f : 0, State = state, Circuit = kind == WayKind.Landing ? "main" : circuit, Release = circuit is null ? null : b,
+            Sill = kind == WayKind.Window ? 1.0f : a.Kind == RoomKind.Shaft ? b.Floor - a.Floor : 0, State = state, Circuit = kind == WayKind.Landing ? "main" : circuit, Release = circuit is null ? null : b,
         });
     }
 
@@ -362,11 +399,13 @@ public sealed partial class Planner
                     // Rooms are still plain rectangles here, but corridors may bend, so make sure that there is a wall.
                     var behind = way switch { 0 => (p.X1 - 1, s), 1 => (s, p.Z1 - 1), 2 => (p.X0, s), _ => (s, p.Z0) };
                     if (room.At(behind.Item1, behind.Item2) == Cell.None) continue;
+                    if (room.Circular && s + wide / 2 != (low + high - 1) / 2) continue;
                     if (Fits(x, z) && Roomy(room, way, s + wide / 2, kind, false)) yield return (x, z, way, s + wide / 2);
                 }
             }
         }
-        var starts = Mouths(a).Where(_ => _rng.Chance(0.3f)).ToList();
+        // Only some of them, so that corridors differ. A round hall has four at most and needs them all.
+        var starts = Mouths(a).Where(_ => a.Circular || _rng.Chance(0.3f)).ToList();
         var goals = new Dictionary<(int, int), (int Way, int Middle)>();
         foreach (var g in Mouths(b)) goals.TryAdd((g.X, g.Z), (g.Way, g.Middle));
         if (starts.Count == 0 || goals.Count == 0) return null;
@@ -463,6 +502,8 @@ public sealed partial class Planner
         {
             if (!_rng.Chance(0.35f + 0.65f * _recipe.Angles)) continue;
             int before = bends[k] - (k == 0 ? 0 : bends[k - 1]), after = (k == bends.Count - 1 ? trail.Count - 1 : bends[k + 1]) - bends[k];
+            // A small step to the side is no bend. Cutting its corners would leave hardly any passage.
+            if (k > 0 && before < wide || k < bends.Count - 1 && after < wide) continue;
             // A leg that ends at a door keeps two metres in front of it. One between two bends is shared by both.
             // If that door is in the side of the leg, it needs more wall.
             int start = trail[Math.Min(1, trail.Count - 1)].Way == path.Out ? 4 : wide + 4, end = trail[^1].Way == path.In ? 4 : wide + 4;
@@ -574,7 +615,7 @@ public sealed partial class Planner
         Area i = inside.Metres, s = shaft.Bounds.Metres.Grow(1);
         var outer = new Area(MathF.Min(i.X0 - wall, s.X0), MathF.Min(i.Z0 - wall, s.Z0), MathF.Max(i.X1 + wall, s.X1), MathF.Max(i.Z1 + wall, s.Z1));
         int middle = (int)MathF.Round((front % 2 == 0 ? i.Middle.Y : i.Middle.X) / Compass.Square) + rng.Whole(-3, 3);
-        _plan.Buildings.Add(new("lift_house", house, outer, 4.3f, Entrance("entrance_main", house, front, middle * Compass.Square, 3.2f, 2.8f, wall, rng.Chance(0.5f) ? "open" : "broken")));
+        _plan.Buildings.Add(new("lift_house", house, outer, 4.3f, Entrance("entrance_main", house, front, middle * Compass.Square, 3.2f, 2.8f, wall, rng.Chance(0.5f) || _recipe.Works ? "open" : "broken")));
 
         // One climbs out of the ladder shaft in the direction one looked while climbing.
         var well = _plan.Room("ladder_shaft");
@@ -590,10 +631,10 @@ public sealed partial class Planner
         };
         var hut = _plan.Add(new Room("ladder_hut", "ladder_hut", "surface", RoomKind.Building, Plan.Sill, 2.9f) { Level = 0, Hole = well }.Fill(hutRect));
         float line = climb.Facing % 2 == 0 ? well.Middle.Y : well.Middle.X;
-        _plan.Buildings.Add(new("ladder_hut", hut, hutRect.Metres.Grow(wall), 3.4f, Entrance("entrance_ladder", hut, climb.Facing, line, 1.6f, 2.3f, wall, rng.Chance(0.5f) ? "open" : "broken")));
+        _plan.Buildings.Add(new("ladder_hut", hut, hutRect.Metres.Grow(wall), 3.4f, Entrance("entrance_ladder", hut, climb.Facing, line, 1.6f, 2.3f, wall, rng.Chance(0.5f) || _recipe.Works ? "open" : "broken")));
 
         _plan.Climbs[_plan.Climbs.FindIndex(c => c.Id == "ladder_a")] = climb with { To = hut };
-        _plan.Climbs[_plan.Climbs.FindIndex(c => c.Id == "lift_a")] = _plan.Lift with { To = house };
+        _plan.Climbs[_plan.Climbs.FindIndex(c => c.Id == "lift_a")] = _plan.Lift with { To = house, Stops = [new(house, Plan.Sill), .. _plan.Lift.Stops] };
 
         // The stack stands where the exhaust leaves the hall.
         var machine = _plan.Fixture("generator");
@@ -618,8 +659,8 @@ public sealed partial class Planner
     private void Wire()
     {
         var lit = _plan.Rooms.Where(r => r.Kind is RoomKind.Room or RoomKind.Corridor or RoomKind.Building).ToList();
-        _plan.Circuits.Add(new("emergency", "batteries", [.. lit.Select(r => "emergency_lamps_" + r.Id)], true));
-        _plan.Circuits.Add(new("main", "generator_1", ["lift_a", .. _plan.Ways.Where(w => w.Circuit == "main").Select(w => w.Id), .. lit.Select(r => "lamps_" + r.Id)], false));
+        _plan.Circuits.Add(new("emergency", "batteries", [.. lit.Select(r => "emergency_lamps_" + r.Id)], !_recipe.Works));
+        _plan.Circuits.Add(new("main", "generator_1", ["lift_a", .. _plan.Ways.Where(w => w.Circuit == "main").Select(w => w.Id), .. lit.Select(r => "lamps_" + r.Id)], _recipe.Works));
         // A button on each floor beside the lift and one inside the car.
         foreach (var w in _plan.Ways.Where(w => w.Kind == WayKind.Landing))
         {
