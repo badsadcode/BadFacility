@@ -1,0 +1,19 @@
+{
+  "name": "industrial",
+  "about": "Painted panels below, bare concrete above, steel everywhere else",
+  "wall": {
+    "skirtingHeight": 0.22, "skirtingDepth": 0.05,
+    "dado": 1.3, "stripe": 0.14,
+    "panelWidth": 2.0,
+    "ribSpacing": 4.0, "ribWidth": 0.34, "ribDepth": 0.12,
+    "topRail": 0.16
+  },
+  "lamps": { "spacing": 4.2, "length": 1.3, "color": "#DCE9FF", "candela": 260, "range": 11, "emergencyColor": "#FF5A2C", "emergencyCandela": 5, "emergencyRange": 8 },
+  "colors": {
+    "wallLow": "#7E8F86", "wallHigh": "#B9B8B0", "ceiling": "#8E8E88", "floor": "#8A8983", "steel": "#6B7178", "dark": "#33383D", "pipe": "#7A4A34", "cable": "#26282B",
+    "shell": "#8C9893", "roof": "#6A706F", "rust": "#6B3E23", "warning": "#D8A21C"
+  },
+  "departments": {
+    "energy": "#D98A1F", "command": "#3E7CB1", "research": "#3C9A8B", "technical": "#8B8F55", "surface": "#6F7B83", "military": "#7C5A4A", "living": "#A5678E", "cells": "#8A4B4B"
+  }
+}

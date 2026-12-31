@@ -1,0 +1,15 @@
+bin/
+obj/
+out/
+.vs/
+.idea/
+*.user
+TestResults/
+
+# The Godot check: what it reads and what it writes
+godot/.godot/
+godot/stations/
+godot/shots/
+godot/*.import
+godot/**/*.import
+godot/**/*.uid

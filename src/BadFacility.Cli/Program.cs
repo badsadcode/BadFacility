@@ -1,0 +1,181 @@
+using System.Globalization;
+using BadFacility.Cli;
+using BadFacility.Core;
+using BadFacility.Rendering;
+
+// One number format everywhere, whatever language Windows speaks.
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+try { return Commands.Run(args); }
+catch (Exception e) when (e is ArgumentException or FormatException or IOException or UnauthorizedAccessException or NoLayoutException or System.Text.Json.JsonException)
+{
+    Console.Error.WriteLine(e.Message);
+    return 2;
+}
+
+internal static class Commands
+{
+    private const string Help = """
+        BadFacility makes underground stations with what stands above them.
+
+          badfacility make    <recipe or seed> [out folder]   all files of one station
+          badfacility plan    <recipe or seed> [file.svg]     only the floor plans, in a second
+          badfacility check   <recipe or seed>                the proof, on the plan and on the finished mesh
+          badfacility survey  <first seed> <last seed>        the proof for many seeds, and why any fail
+          badfacility picture <recipe or seed> <file.png>     one picture
+          badfacility help
+
+        Settings that stand in for a recipe file, or change one:
+          --depth 1..3        storeys below ground (2)
+          --floor-depth 12..15  how deep the first one lies, in metres (14)
+          --damage 0..1       dirt, rubble and broken lamps (0.4)
+          --loops 0..1        ways round beyond the one that every station has (0.4)
+          --angles 0..1       how often rooms and corridors leave the right angle (0.6)
+          --color #C8641E     colour of the owner
+          --text STATION      what stands on the lift house
+          --name NAME         name of the files
+
+        Pictures:
+          --look cutaway|storeys|outside|inside   (cutaway)
+          --storey N          which one is cut open (1)
+          --cut M             how high above its floor (2.7)
+          --room ID           stand in this room; the names are on the floor plan
+          --eye X,Y,Z --at X,Y,Z   or stand here and look there; needs --room
+          --power             the generator runs
+          --yaw A --pitch A   where to look from, in radians
+          --size WxH          (1600x1000)
+          --wire --clay --collision --no-props
+        """;
+
+    public static int Run(string[] args)
+    {
+        var words = new List<string>();
+        var options = new Dictionary<string, string>();
+        string[] flags = ["power", "wire", "clay", "collision", "no-props"];
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (!args[i].StartsWith("--")) { words.Add(args[i]); continue; }
+            string key = args[i][2..];
+            options[key] = flags.Contains(key) ? "yes" : i + 1 < args.Length ? args[++i] : throw new ArgumentException($"--{key} needs a value.");
+        }
+        string[] known = [.. flags, "depth", "floor-depth", "damage", "loops", "angles", "color", "text", "name", "look", "storey", "cut", "room", "yaw", "pitch", "size", "lod", "eye", "at"];
+        if (options.Keys.FirstOrDefault(k => !known.Contains(k)) is { } odd) throw new ArgumentException($"There is no --{odd}. Try: badfacility help");
+        string Word(int i, string what) => i < words.Count ? words[i] : throw new ArgumentException($"Missing: {what}. Try: badfacility help");
+        float Number(string key, float usual) => options.TryGetValue(key, out var v) ? float.TryParse(v, out float n) ? n : throw new ArgumentException($"--{key} needs a number.") : usual;
+
+        Recipe Order(string word)
+        {
+            var r = ulong.TryParse(word, out ulong seed) ? new Recipe { Seed = seed } : Recipe.FromJson(File.ReadAllText(word));
+            return (r with
+            {
+                Depth = (int)Number("depth", r.Depth), FloorDepth = Number("floor-depth", r.FloorDepth), Damage = Number("damage", r.Damage), Loops = Number("loops", r.Loops), Angles = Number("angles", r.Angles),
+                OwnerColor = options.GetValueOrDefault("color", r.OwnerColor), OwnerText = options.GetValueOrDefault("text", r.OwnerText), Name = options.GetValueOrDefault("name", r.Name),
+            }).Check();
+        }
+
+        switch (words.Count == 0 ? "help" : words[0])
+        {
+            case "help": Console.WriteLine(Help); return 0;
+            case "make":
+            {
+                var recipe = Order(Word(1, "a recipe or a seed"));
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var f = Facility.Generate(recipe);
+                double built = watch.Elapsed.TotalSeconds;
+                if (!f.Passed) { Report(f.Checks); Console.Error.WriteLine("This place fails its proof and is not exported."); return 1; }
+                var files = Exporter.Save(f, words.Count > 2 ? words[2] : "out");
+                foreach (string file in files) Console.WriteLine($"{Path.GetFullPath(file)}  {new FileInfo(file).Length / 1024f:0} KB");
+                Console.WriteLine($"made in {built:0.0} s, written in {watch.Elapsed.TotalSeconds - built:0.0} s");
+                return 0;
+            }
+            case "plan":
+            {
+                var recipe = Order(Word(1, "a recipe or a seed"));
+                var plan = Planner.Make(recipe);
+                string file = words.Count > 2 ? words[2] : recipe.FileName + ".plan.svg";
+                Write(file, System.Text.Encoding.UTF8.GetBytes(new PlanDrawing(plan).ToSvg()));
+                return Report(plan.Checks);
+            }
+            case "check": return Report(Facility.Generate(Order(Word(1, "a recipe or a seed"))).Checks);
+            case "survey": return Survey(ulong.Parse(Word(1, "the first seed")), ulong.Parse(Word(2, "the last seed")), Order);
+            case "picture": return Picture(Order(Word(1, "a recipe or a seed")), Word(2, "a file"), options, Number);
+            default: throw new ArgumentException($"There is no command '{words[0]}'. Try: badfacility help");
+        }
+    }
+
+    private static System.Numerics.Vector3 Point(string text)
+    {
+        var parts = text.Split(',').Select(float.Parse).ToArray();
+        return parts.Length == 3 ? new(parts[0], parts[1], parts[2]) : throw new ArgumentException("A point is written like 1.5,-12,3.");
+    }
+
+    private static void Write(string file, byte[] bytes)
+    {
+        if (Path.GetDirectoryName(Path.GetFullPath(file)) is { } folder) Directory.CreateDirectory(folder);
+        File.WriteAllBytes(file, bytes);
+        Console.WriteLine($"{Path.GetFullPath(file)}  {bytes.Length / 1024f:0} KB");
+    }
+
+    private static int Report(IReadOnlyList<Check> checks)
+    {
+        foreach (var c in checks) Console.WriteLine($"{(c.Passed ? "ok  " : "FAIL")} {c.Rule}: {c.Detail}");
+        return checks.All(c => c.Passed) ? 0 : 1;
+    }
+
+    private static int Survey(ulong first, ulong last, Func<string, Recipe> order)
+    {
+        if (last < first) throw new ArgumentException("The last seed comes before the first.");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var rejected = new SortedDictionary<string, int>();
+        var shapes = new HashSet<string>();
+        int bad = 0, all = 0;
+        for (ulong seed = first; seed <= last; seed++)
+        {
+            all++;
+            try
+            {
+                var f = Facility.Generate(order(seed.ToString()));
+                foreach (var (why, n) in f.Plan.Rejected) rejected[why] = rejected.GetValueOrDefault(why) + n;
+                // Rooms, not props: two seeds with the same rooms at the same places would be the same station.
+                shapes.Add(string.Join(' ', f.Plan.Rooms.Select(r => $"{r.Id}{r.Bounds}")));
+                if (f.Passed) continue;
+                foreach (var c in f.Checks.Where(c => !c.Passed)) Console.WriteLine($"seed {seed} FAILS {c.Id}: {c.Detail}");
+            }
+            catch (NoLayoutException e) { Console.WriteLine(e.Message); }
+            bad++;
+        }
+        Console.WriteLine($"{all} seeds, {all - bad} pass, {bad} fail, {shapes.Count} different layouts, {watch.Elapsed.TotalSeconds / all:0.0} s each");
+        Console.WriteLine("Layouts that were thrown away on the way there:");
+        foreach (var (why, n) in rejected.OrderByDescending(r => r.Value)) Console.WriteLine($"  {n,6}  {why}");
+        return bad == 0 ? 0 : 1;
+    }
+
+    private static int Picture(Recipe recipe, string file, Dictionary<string, string> options, Func<string, float, float> number)
+    {
+        var f = Facility.Generate(recipe);
+        var size = options.GetValueOrDefault("size", "1600x1000").Split('x');
+        if (size.Length != 2 || !int.TryParse(size[0], out int width) || !int.TryParse(size[1], out int height) || width is < 16 or > 8192 || height is < 16 or > 8192) throw new ArgumentException("--size is written like 1600x1000.");
+        string wanted = options.ContainsKey("room") ? "inside" : options.GetValueOrDefault("look", "cutaway");
+        if (!Enum.TryParse<Look>(wanted, true, out var look)) throw new ArgumentException("--look is cutaway, storeys, outside or inside.");
+        View view;
+        if (look == Look.Inside)
+        {
+            var visit = new Visit(f);
+            visit.SetPower(options.ContainsKey("power"));
+            string id = options.GetValueOrDefault("room", "generator_hall");
+            var room = f.Plan.Rooms.FirstOrDefault(r => r.Id == id) ?? throw new ArgumentException($"There is no room '{id}'. There is: {string.Join(", ", f.Plan.Rooms.Select(r => r.Id))}.");
+            view = View.Stand(f, room, width, height, visit);
+            if (options.TryGetValue("eye", out var eye)) view = view with { Eye = Point(eye), Target = Point(options.GetValueOrDefault("at", "0,-13,0")) };
+        }
+        else
+        {
+            int storey = Math.Clamp((int)number("storey", 1), 1, f.Plan.Lowest);
+            view = View.Of(f, look, width, height, number("yaw", look == Look.Outside ? 0.8f : 0.5f), number("pitch", look == Look.Outside ? 0.3f : look == Look.Storeys ? 0.7f : 0.95f), storey) with { Cut = number("cut", 2.7f) };
+        }
+        view = view with { Mode = options.ContainsKey("wire") ? ViewMode.Wireframe : options.ContainsKey("clay") ? ViewMode.Clay : ViewMode.Shaded, Collision = options.ContainsKey("collision"), StandIns = !options.ContainsKey("no-props"), Level = (int)number("lod", -1) };
+        using var camera = new Snapshot();
+        var (picture, stats) = camera.Take(f, view);
+        Write(file, picture.ToPng());
+        Console.WriteLine($"{stats.Triangles} triangles in {stats.Parts} of {stats.AllParts} parts");
+        return 0;
+    }
+}

@@ -1,0 +1,247 @@
+using System.Numerics;
+
+namespace BadFacility.Core;
+
+/// <summary>What somebody wants to do in this moment.</summary>
+/// <param name="Way">Where to walk, on the floor, at most 1 long.</param>
+/// <param name="PassBy">Walk past ladders without taking hold of them.</param>
+/// <param name="Up">On a ladder: 1 up, -1 down.</param>
+public readonly record struct Wish(Vector2 Way, float Up = 0, bool Run = false, bool Crouch = false, bool PassBy = false);
+
+/// <summary>
+/// Somebody in the finished place, with doors, lift, ladders and power that work. The app walks with it, and so does the proof.
+/// A game has its own way to do all this; this one shows how the data is meant.
+/// </summary>
+public sealed class Visit
+{
+    private sealed class Mover(Part part) { public Part Part { get; } = part; public Soup Soup { get; } = new(); public float Rest = part.Move!.Rest; public float Goal = part.Move!.Rest; public Vector3 At => Part.At + Part.Move!.Axis * (Rest - Part.Move!.Rest); }
+
+    private const float WalkSpeed = 3.6f, RunSpeed = 6, ClimbSpeed = 2.4f, Gravity = 18, DoorSpeed = 1.4f;
+    private readonly Facility _f;
+    private readonly Soup _fixed = new();
+    private readonly Dictionary<string, Mover> _movers = [];
+    private readonly Mover _car;
+    private readonly HashSet<string> _open = [];
+    private Climb? _ladder;
+    private float _fall;
+
+    public Body Person { get; }
+    public Vector3 Feet { get; private set; }
+    public bool Crouched { get; private set; }
+    public bool OnLadder => _ladder is not null;
+    public bool Grounded { get; private set; }
+    public bool Power { get; private set; }
+    /// <summary>The generator runs. Before that, what power there is comes from the last of the batteries.</summary>
+    public bool Started { get; private set; }
+    /// <summary>The first ride down uses up the batteries.</summary>
+    public bool PowerFails { get; set; } = true;
+    public float Height => Crouched ? Person.Crouched : Person.Height;
+    public string Said { get; private set; } = "";
+
+    public Visit(Facility f, bool power = true)
+    {
+        (_f, Person, Power) = (f, f.Recipe.Person, power);
+        foreach (var p in f.Parts)
+            if (p.Move is null) _fixed.Add(p.Solid, p.At);
+            else { var m = _movers[p.Name] = new(p); m.Soup.Add(p.Solid); }
+        _fixed.Add(Facility.GroundOf(f.Plan, 60));
+        Facility.AddPlaces(f.Plan, _fixed);
+        _car = _movers["lift_a_car"];
+        foreach (var w in f.Plan.Ways.Where(w => w.HasLeaves && w.State is "open" or "broken")) _open.Add(w.Id);
+        // Outside the lift house, looking at its door.
+        var door = f.Plan.Buildings[0].Door;
+        Feet = Geo.Flat(door.At + Compass.Flat(door.Facing) * 2.9f, 0.05f);
+    }
+
+    public void Put(Vector3 feet) { Feet = feet; _ladder = null; _fall = 0; }
+
+    /// <summary>Where a moving part is now.</summary>
+    public Vector3 Where(Part p) => p.Move is null ? p.At : _movers[p.Name].At;
+    public bool Lit(Lamp l) => l.State != "broken" && (l.Circuit == "emergency" ? !(Power && Started) : Power);
+    public bool IsOpen(Way w) => !w.HasLeaves || _movers[w.Id + "_leaf_a"].Rest > 0.45f;
+    public float CarHeight => _car.At.Y;
+    public bool CarMoves => MathF.Abs(_car.Rest - _car.Goal) > 0.001f;
+
+    /// <summary>The room somebody is in, or null in the open.</summary>
+    public Room? Room => RoomAt(Feet);
+    public Room? RoomAt(Vector3 feet)
+    {
+        var flat = new Vector2(feet.X, feet.Z);
+        return _f.Plan.Rooms.Where(r => feet.Y > r.Floor - 0.8f && feet.Y < r.Ceiling - 0.2f && r.Holds(flat)).OrderBy(r => r.Kind == RoomKind.Shaft ? 1 : 0).FirstOrDefault()
+            ?? _f.Plan.Ways.Where(w => w.Walkable && feet.Y > w.Bottom - 0.3f && feet.Y < w.Top && Vector2.Distance(w.At, flat) < w.Width / 2 + 0.3f).Select(w => w.A.Kind == RoomKind.Shaft ? w.B : w.A).FirstOrDefault();
+    }
+
+    // ---------------------------------------------------------------- things to operate
+
+    /// <summary>What the E key would do here, in words, or null.</summary>
+    public string? Offer() => Find()?.Text;
+    public void Use() { if (Find() is { } o) o.Do(); }
+
+    private (string Text, Action Do)? Find()
+    {
+        var hand = Feet + Vector3.UnitY * 1.1f;
+        if (_ladder is not null) return ("let go", () => { _ladder = null; });
+        if (InCar()) return Power ? ("ride " + (_car.Goal > 1 ? "down" : "up"), () => Send(_car.Goal > 1 ? 0 : _car.Part.Move!.Max)) : ("the lift has no power", () => { });
+        foreach (var c in _f.Plan.Controls.OrderBy(c => Vector3.Distance(c.At, hand)))
+        {
+            if (Vector3.Distance(c.At, hand) > 1.7f) break;
+            if (c.Kind == "switch") return Started ? ("the generator runs", () => { }) : ("start the generator", () => { Power = Started = true; Said = "The generator runs. Lamps, lift and laboratory have power."; });
+            if (c.Kind == "button") return Power ? ("call the lift", () => Send(c.At.Y > _f.Plan.FloorBelow + 5 ? _car.Part.Move!.Max : 0)) : ("the lift has no power", () => { });
+            // A handle is only in reach from its own side.
+            if (Room == _f.Plan.Ways.First(w => w.Id == c.Works).Release) return ("open by hand", () => _open.Add(c.Works));
+        }
+        foreach (var l in _f.Plan.Climbs.Where(l => !l.Lift)) if (Vector2.Distance(new(l.Top.X, l.Top.Z), new(Feet.X, Feet.Z)) < 1.3f && MathF.Abs(Feet.Y - l.Top.Y) < 0.4f) return ("climb down", () => { _ladder = l; Feet = Stand(l) with { Y = l.Top.Y - 0.1f }; });
+        var door = _f.Plan.Ways.Where(w => w.HasLeaves && w.Kind != WayKind.Landing && w.State != "broken").Select(w => (Way: w, Far: Vector3.Distance(Geo.Flat(w.At, w.Bottom + 1.1f), hand))).Where(d => d.Far < 2.2f).OrderBy(d => d.Far).Select(d => d.Way).FirstOrDefault();
+        if (door is null) return null;
+        if (_open.Contains(door.Id)) return ("shut the door", () => _open.Remove(door.Id));
+        if (door.Circuit is not null && !Power) return Room == door.Release ? ("open by hand", () => _open.Add(door.Id)) : ("this door needs power", () => { });
+        return ("open the door", () => _open.Add(door.Id));
+    }
+
+    /// <summary>Sends the lift: 0 is below. Only with power.</summary>
+    public void Send(float rest) { if (Power) _car.Goal = rest; }
+    /// <summary>Opens a door as if somebody had done it, if that is possible from this room.</summary>
+    public bool Open(Way w) { if (w.Circuit is not null && !Power && Room != w.Release) return false; _open.Add(w.Id); return true; }
+    public void Start() => Power = Started = true;
+    public void SetPower(bool on) => (Power, Started) = (on, on);
+
+    private bool InCar() { var p = Feet - _car.At; return MathF.Abs(p.X) < Builder.CarHalf && MathF.Abs(p.Z) < Builder.CarHalf && p.Y is > -0.3f and < 2.5f; }
+
+    // ---------------------------------------------------------------- time
+
+    public void Step(Wish wish, float time)
+    {
+        // Short steps, so that nobody goes through a wall.
+        int parts = Math.Max(1, (int)MathF.Ceiling(time / 0.017f));
+        for (int i = 0; i < parts; i++) Small(wish, time / parts);
+    }
+
+    private void Small(Wish wish, float time)
+    {
+        MoveThings(time);
+        if (_ladder is not null) { Climb(wish, time); return; }
+        // Nobody stands up under a low ceiling.
+        if (wish.Crouch && Person.Crouched > 0) Crouched = true;
+        else if (Crouched && Free(Feet, Person.Height)) Crouched = false;
+
+        var way = wish.Way;
+        if (way.LengthSquared() > 1) way = Vector2.Normalize(way);
+        if (!wish.PassBy && Grab(way)) return;
+        var before = Feet;
+        Feet += Geo.Flat(way * (Crouched ? WalkSpeed * 0.5f : wish.Run ? RunSpeed : WalkSpeed) * time, 0);
+        _fall = MathF.Min(_fall + Gravity * time, 25);
+        Feet -= Vector3.UnitY * _fall * time;
+        Grounded = Collide();
+        if (Grounded) _fall = 0;
+        // Down a slope one stays on the floor instead of hopping.
+        else if (_fall < 1)
+        {
+            var kept = Feet;
+            Feet -= Vector3.UnitY * 0.12f;
+            if (Collide()) { Grounded = true; _fall = 0; } else Feet = kept;
+        }
+        // The low vents are entered by whoever walks into them.
+        if (!Crouched && Person.Crouched > 0 && way.LengthSquared() > 0.01f && Vector2.Distance(new(before.X, before.Z), new(Feet.X, Feet.Z)) < WalkSpeed * time * 0.2f)
+        {
+            var ahead = Feet + Geo.Flat(way * 0.35f, 0);
+            if (Free(ahead, Person.Crouched) && !Free(ahead, Person.Height)) Crouched = true;
+        }
+        if (Feet.Y < _f.Plan.FloorBelow - 30) Put(Geo.Flat(_f.Plan.Buildings[0].Door.At, 0.3f));
+    }
+
+    private bool Collide()
+    {
+        var feet = Feet;
+        float r = Person.Width / 2;
+        bool stands = _fixed.Push(ref feet, r, Height);
+        foreach (var m in _movers.Values)
+        {
+            var local = feet - m.At;
+            if (MathF.Abs(local.X) > 5 || MathF.Abs(local.Z) > 5 || MathF.Abs(local.Y) > 5) continue;
+            stands |= m.Soup.Push(ref local, r, Height);
+            feet = local + m.At;
+        }
+        Feet = feet;
+        return stands;
+    }
+
+    private bool Free(Vector3 feet, float height)
+    {
+        float r = Person.Width / 2;
+        bool Clear(Soup s, Vector3 at) => s.Closest(at + Vector3.UnitY * (r + 0.06f), height - 2 * r, r) >= r - 0.02f;
+        return Clear(_fixed, feet) && _movers.Values.All(m => Clear(m.Soup, feet - m.At));
+    }
+
+    private void MoveThings(float time)
+    {
+        static float Toward(float from, float to, float by) => MathF.Abs(to - from) <= by ? to : from + MathF.Sign(to - from) * by;
+        bool inside = InCar(), moved = CarMoves;
+        // The doors at both ends have to be shut before it leaves. A ride that has begun is always finished, so nobody hangs between floors.
+        var landings = _f.Plan.Ways.Where(w => w.Kind == WayKind.Landing).ToList();
+        if (moved && landings.All(w => _movers[w.Id + "_leaf_a"].Rest < 0.01f))
+        {
+            float was = _car.Rest;
+            _car.Rest = Toward(_car.Rest, _car.Goal, _f.Plan.Lift.Speed * time);
+            if (inside) Feet += Vector3.UnitY * (_car.Rest - was);
+            if (!CarMoves && _car.Rest < 0.01f && inside && PowerFails && !Started && Power) { Power = false; Said = "The power is gone. The generator is somewhere down here, and the ladder needs no power."; }
+        }
+        foreach (var w in _f.Plan.Ways.Where(w => w.HasLeaves))
+        {
+            bool open = w.Kind == WayKind.Landing ? !CarMoves && MathF.Abs(_car.At.Y - w.Bottom) < 0.05f : _open.Contains(w.Id);
+            for (int leaf = 0; leaf < 2; leaf++)
+            {
+                var m = _movers[$"{w.Id}_leaf_{(char)('a' + leaf)}"];
+                m.Goal = w.State == "broken" ? m.Part.Move!.Rest : open ? m.Part.Move!.Max : 0;
+                m.Rest = Toward(m.Rest, m.Goal, DoorSpeed * time);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- ladders
+
+    /// <summary>Where somebody hangs on a ladder: in front of it, so that the body just clears the wall.</summary>
+    private static Vector3 Stand(Climb l) => l.Bottom - Compass.Vector(l.Facing) * 0.5f;
+
+    /// <summary>Whoever walks towards a ladder from its front takes hold of it.</summary>
+    private bool Grab(Vector2 way)
+    {
+        foreach (var l in _f.Plan.Climbs.Where(l => !l.Lift))
+        {
+            var facing = Compass.Flat(l.Facing);
+            if (way.Length() < 0.3f || Vector2.Dot(way, facing) < way.Length() * 0.7f) continue;
+            var to = new Vector2(l.Bottom.X - Feet.X, l.Bottom.Z - Feet.Z);
+            float ahead = Vector2.Dot(to, facing), aside = MathF.Abs(Vector2.Dot(to, Compass.Flat(l.Facing + 1)));
+            if (ahead is < 0.1f or > 0.75f || aside > 0.35f || Feet.Y < l.Bottom.Y - 0.3f || Feet.Y > l.Top.Y - 0.4f) continue;
+            _ladder = l;
+            Feet = Stand(l) with { Y = MathF.Max(Feet.Y, l.Bottom.Y + 0.02f) };
+            _fall = 0; Crouched = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void Climb(Wish wish, float time)
+    {
+        var l = _ladder!;
+        var facing = Compass.Vector(l.Facing);
+        float up = wish.Up != 0 ? wish.Up : Math.Clamp(Vector2.Dot(wish.Way, Compass.Flat(l.Facing)) * 1.5f, -1, 1);
+        if (Feet.Y >= l.Top.Y + 0.02f)
+        {
+            // Over the edge: straight on between the rails, until there is floor below.
+            if (up < 0) { Feet = Stand(l) with { Y = l.Top.Y - 0.05f }; return; }
+            if (up > 0) Feet += facing * (WalkSpeed * 0.6f * time);
+            if (Vector3.Dot(Feet - l.Top, facing) > 0.5f) { _ladder = null; _fall = 0; }
+            return;
+        }
+        Feet += Vector3.UnitY * (up * ClimbSpeed * time);
+        if (Feet.Y > l.Top.Y + 0.03f) Feet = Feet with { Y = l.Top.Y + 0.03f };
+        if (Feet.Y <= l.Bottom.Y + 0.01f && up < 0) { Feet = Feet with { Y = l.Bottom.Y + 0.01f }; _ladder = null; _fall = 0; }
+        // The proof wants to know if something is in the way.
+        var hang = Feet;
+        _fixed.Push(ref hang, Person.Width / 2, Height);
+        if (Vector3.Distance(hang, Feet) > 0.03f) Blocked = true;
+    }
+
+    /// <summary>Something stuck out into a ladder.</summary>
+    public bool Blocked { get; private set; }
+}

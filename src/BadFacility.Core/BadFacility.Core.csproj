@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- A style is data. Add a file here and it can be named in a recipe. -->
+    <EmbeddedResource Include="Styles/*.json" LogicalName="styles/%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="BadFacility.Core.Tests" />
+  </ItemGroup>
+</Project>
