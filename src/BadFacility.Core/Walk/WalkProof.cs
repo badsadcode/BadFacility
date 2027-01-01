@@ -39,6 +39,10 @@ public static class WalkProof
         var stuck = all.Where(s => !free.Contains(s)).ToList();
         Say("mesh_trapped", "On the finished mesh, one gets out of every square without power", stuck.Count == 0, stuck.Count == 0 ? "by ladder" : $"{stuck.Count} squares, one at {map.Point(stuck[0])}");
 
+        // A ladder beside them would hide from the rules above that nobody gets onto the stairs.
+        var blocked = plan.Fixtures.Where(x => x.Kind == "stairs").Select(x => x.Room).Distinct().Where(r => !StairsWork(f, r)).Select(r => r.Id).ToList();
+        Say("mesh_stairs", "All stairs can be walked from the floor to their upper end", blocked.Count == 0, blocked.Count == 0 ? "without ladders" : "not in " + string.Join(", ", blocked));
+
         var narrow = new List<string>();
         var hall = plan.Room("generator_hall");
         foreach (var e in f.Recipe.Enemies)
@@ -56,6 +60,26 @@ public static class WalkProof
         var tour = Tour(f);
         Say("walked", $"A body {person.Width:0.00} m wide and {person.Height:0.00} m tall rides down, visits every room and climbs out", tour.Trouble is null, tour.Trouble ?? $"{tour.Metres:0} m in {tour.Seconds:0} s");
         return checks;
+    }
+
+    /// <summary>Whether the upper end of each flight and all ways of the room hang together, without leaving the room and without ladders.</summary>
+    private static bool StairsWork(Facility f, Room r)
+    {
+        var (plan, map) = (f.Plan, f.Map);
+        var doors = plan.WaysOf(r).Where(w => w.Walkable).Select(w => w.Index).ToHashSet();
+        var inside = map.All.Where(s => map.At(s) is { } q && (q.Room == r.Index || doors.Contains(q.Way))).ToHashSet();
+        var goals = doors.Select(d => inside.Where(s => map.At(s)!.Value.Way == d).ToList()).ToList();
+        foreach (var x in plan.Fixtures.Where(x => x.Room == r && x.Kind == "stairs"))
+        {
+            float run = x.Facing % 2 == 0 ? x.Foot.Width : x.Foot.Length;
+            var top = Geo.Flat(x.Foot.Middle + Compass.Flat(x.Facing) * (run / 2 + 0.6f), r.Floor + x.Above + x.Height);
+            goals.Add([.. inside.Where(s => Vector3.Distance(map.Point(s), top) < 0.6f)]);
+        }
+        if (goals.Any(g => g.Count == 0)) return false;
+        var found = new HashSet<Spot> { goals[0][0] };
+        var queue = new Queue<Spot>(found);
+        while (queue.TryDequeue(out var at)) foreach (var (to, _) in map.Steps(at, f.Recipe.Person, power: true, climbs: false)) if (inside.Contains(to) && found.Add(to)) queue.Enqueue(to);
+        return goals.All(g => g.Any(found.Contains));
     }
 
     private static Spot? Outside(Facility f, int building)

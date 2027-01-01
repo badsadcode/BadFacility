@@ -7,6 +7,18 @@ namespace BadFacility.Core.Tests;
 /// <summary>What must stay true of every station. The long run over 200 seeds is "badfacility survey 1 200".</summary>
 public sealed class StationTests
 {
+    /// <summary>Until 0.4 they ended 0.6 m before a wall, and because of the ladder beside them no rule noticed. Seed 2 then had them walled in by crates.</summary>
+    [Theory]
+    [InlineData(2), InlineData(3), InlineData(396397)]
+    public void The_stairs_to_the_catwalk_can_be_walked(ulong seed)
+    {
+        var f = Facility.Generate(new() { Seed = seed });
+        Assert.True(f.Checks.Single(c => c.Id == "mesh_stairs").Passed);
+        var stairs = f.Plan.Fixtures.Single(x => x.Id == "stairs_1").Foot;
+        var hall = f.Plan.Room("generator_hall").Bounds.Metres;
+        Assert.True(MathF.Min(MathF.Min(stairs.X0 - hall.X0, hall.X1 - stairs.X1), MathF.Min(stairs.Z0 - hall.Z0, hall.Z1 - stairs.Z1)) > 1.7f);
+    }
+
     private static Recipe Of(ulong seed, int depth = 2) => new() { Seed = seed, Depth = depth };
     private static Recipe For(string purpose, ulong seed, string condition = "abandoned") => Of(seed) with { Purpose = purpose, Condition = condition };
     private static string Why(Facility f) => string.Join("; ", f.Checks.Where(c => !c.Passed).Select(c => $"{c.Id}: {c.Detail}"));

@@ -16,7 +16,7 @@ public sealed record Body(string Name, float Width, float Height, float Crouched
 /// </summary>
 public sealed record Recipe
 {
-    public const string ToolVersion = "0.4.0";
+    public const string ToolVersion = "0.4.1";
 
     public string Name { get; init; } = "";
     public string Version { get; init; } = ToolVersion;

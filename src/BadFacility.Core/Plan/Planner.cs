@@ -652,6 +652,8 @@ public sealed partial class Planner
     }
 
     public const float DeckHeight = 4.4f, DeckWidth = 2.0f, StairRun = 5.6f, StairWidth = 1.4f;
+    /// <summary>Free floor before the lowest step. Whoever comes along the wall has to turn there.</summary>
+    public const float StairFoot = 1.8f;
 
     /// <summary>What stands in the way in the generator hall, with some space around it.</summary>
     private readonly List<Area> _hallThings = [];
@@ -674,12 +676,12 @@ public sealed partial class Planner
             var ends = new List<bool> { true, false };
             Rng.For(hall.Dice, $"stairs {wall}").Shuffle(ends);
             foreach (bool up in ends)
-                for (float start = 0.6f; start + StairRun + StairWidth < length - 2.6f; start += 0.5f)
+                for (float start = StairFoot; start + StairRun + StairWidth < length - 2.6f; start += 0.5f)
                 {
                     // The stairs rise along the catwalk and end on a small platform beside it.
                     float s0 = up ? start : length - start, s1 = up ? start + StairRun : length - start - StairRun, s2 = up ? s1 + StairWidth : s1 - StairWidth;
                     Area stairs = Strip(s0, s1, DeckWidth, DeckWidth + StairWidth), platform = Strip(s1, s2, DeckWidth, DeckWidth + StairWidth);
-                    Area foot = Strip(up ? s0 - 0.6f : s0, up ? s0 : s0 + 0.6f, DeckWidth, DeckWidth + StairWidth);
+                    Area foot = Strip(up ? s0 - StairFoot : s0, up ? s0 : s0 + StairFoot, DeckWidth, DeckWidth + StairWidth);
                     // Its ladder is on the far side, so that the catwalk is no dead end.
                     float ladder = up ? length - 1.2f : 1.2f;
                     Area rungs = Strip(ladder - 0.6f, ladder + 0.6f, DeckWidth, DeckWidth + 1.2f);
@@ -695,7 +697,7 @@ public sealed partial class Planner
                             for (float d = DeckWidth; d < across; d += 0.5f)
                             {
                                 var body = turned ? Area.Around(At(s, d), 6.2f, 2.6f) : Area.Around(At(s, d), 2.6f, 6.2f);
-                                if (h.Holds(body.Grow(1.5f)) && hall.HoldsAll(body.Grow(1.5f)) && !body.Grow(1.3f).Touches(stairs) && !body.Grow(0.7f).Touches(platform) && !body.Grow(0.7f).Touches(deck) && !body.Grow(0.8f).Touches(rungs)) spots.Add(body);
+                                if (h.Holds(body.Grow(1.5f)) && hall.HoldsAll(body.Grow(1.5f)) && !body.Grow(1.3f).Touches(stairs) && !body.Grow(0.7f).Touches(platform) && !body.Grow(0.7f).Touches(foot) && !body.Grow(0.7f).Touches(deck) && !body.Grow(0.8f).Touches(rungs)) spots.Add(body);
                             }
                     if (spots.Count == 0) continue;
                     var machine = Rng.Steady(hall.Dice, "generator", spots, a => ((int)MathF.Round(a.X0 * 100), (int)MathF.Round(a.Z0 * 100), a.Width > a.Length ? 1 : 0));

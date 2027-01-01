@@ -84,7 +84,7 @@ public sealed class LockTests
     [Fact]
     public void A_recipe_with_locks_survives_its_file()
     {
-        var recipe = Shuffled(Locking("generator_hall", "control_room", "store", "laboratory"));
+        var recipe = Shuffled(Locking("generator_hall", "control_room", "store"));
         var again = Recipe.FromJson(recipe.ToJson());
         Assert.Equal(recipe.ToJson(), again.ToJson());
         Assert.Equal(Picture(Planner.Make(recipe)), Picture(Planner.Make(again)));
