@@ -234,7 +234,7 @@ public static class Exporter
         };
     }
 
-    internal static JsonArray Lamps(Facility f) => new([.. f.Lamps.Select(l => (JsonNode)new JsonObject { ["id"] = l.Id, ["room"] = l.Room.Id, ["node"] = f.Parts.First(p => p.Lamp == l).Name, ["at"] = Numbers(l.At), ["state"] = l.State, ["circuit"] = l.Circuit, ["color"] = l.Color, ["candela"] = l.Candela, ["range"] = l.Range })]);
+    internal static JsonArray Lamps(Facility f) => new([.. f.Lamps.Select(l => (JsonNode)new JsonObject { ["id"] = l.Id, ["room"] = l.Room?.Id, ["node"] = f.Parts.First(p => p.Lamp == l).Name, ["at"] = Numbers(l.At), ["state"] = l.State, ["circuit"] = l.Circuit, ["color"] = l.Color, ["candela"] = l.Candela, ["range"] = l.Range })]);
 
     internal static JsonObject Walk(Facility f) => new()
     {
@@ -277,9 +277,12 @@ public static class Exporter
             ["markers"] = new JsonObject(markers.Select(m => KeyValuePair.Create(m.Key, (JsonNode?)m.Value))),
             ["tags"] = Words([r.Sunken ? "underwater" : "underground", r.Purpose, r.Style, r.Condition]),
             ["validation"] = new JsonObject { ["gltf_validator"] = "not_run" },
-            ["badfacility"] = new JsonObject { ["data"] = r.FileName + ".facility.json", ["walk"] = r.FileName + ".walk.bin", ["plan"] = r.FileName + ".plan.svg", ["rooms"] = f.Plan.Rooms.Count, ["storeys"] = f.Plan.Lowest, ["passed"] = f.Passed, ["nodeDistances"] = new JsonArray(16, 34) },
+            ["badfacility"] = With(new() { ["data"] = r.FileName + ".facility.json", ["walk"] = r.FileName + ".walk.bin", ["plan"] = r.FileName + ".plan.svg", ["rooms"] = f.Plan.Rooms.Count, ["storeys"] = f.Plan.Lowest, ["passed"] = f.Passed, ["nodeDistances"] = new JsonArray(16, 34) }, f.Hull is null ? null : new JsonArray(40, 100)),
         };
     }
+
+    /// <summary>The outside of a sunken station is seen from much further away than a room, so its nodes change their level later.</summary>
+    private static JsonObject With(JsonObject about, JsonArray? hull) { if (hull is not null) about["hullDistances"] = hull; return about; }
 
     private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 

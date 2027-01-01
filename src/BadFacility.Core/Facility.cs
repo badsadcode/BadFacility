@@ -8,6 +8,8 @@ public sealed class Facility
     public Recipe Recipe { get; }
     public Plan Plan { get; }
     public List<Part> Parts { get; }
+    /// <summary>The concrete around a sunken station. Null for one in the ground.</summary>
+    public Hull? Hull { get; }
     public WalkMap Map { get; }
     /// <summary>The proof on the plan, and then again on the finished collision mesh.</summary>
     public List<Check> Checks { get; }
@@ -16,9 +18,10 @@ public sealed class Facility
     private Facility(Plan plan)
     {
         (Recipe, Plan) = (plan.Recipe, plan);
-        Parts = Builder.Build(plan);
+        Hull = plan.Sea is null ? null : new Hull(plan);
+        Parts = Builder.Build(plan, Hull);
         Map = new WalkMap(this);
-        Checks = [.. plan.Checks, .. plan.Sea is null ? WalkProof.Run(this) : SunkenWalkProof.Run(this)];
+        Checks = plan.Sea is null ? [.. plan.Checks, .. WalkProof.Run(this)] : [.. plan.Checks, .. SunkenWalkProof.Run(this), .. HullProof.Run(this)];
     }
 
     /// <summary>The same recipe always gives the same place. Throws if no layout can be found.</summary>

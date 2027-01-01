@@ -4,14 +4,16 @@ Makes underground stations from a seed, with the lift house, ladder hut and exha
 big staircases, open halls, halls full of racks, and a round hall with a machine in its middle, which can be an atrium: open through up to four storeys. Rooms can be octagons and
 corridors diagonal. A game gets glTF models, collision, a walking map and the plan as data.
 
-**New in 0.7: one can walk through sunken stations.** A complex of concrete buildings on the sea bed, reached by submarine and partly under water, with pressure doors, airlocks, pumps
-and hiding places. Only the inside is built so far. [Section 14 of the design](docs/design.md) tells how they work.
+**Sunken stations** are a complex of concrete buildings on the sea bed, reached by submarine and partly under water, with pressure doors, airlocks, pumps
+and hiding places. **New in 0.8: the outside,** brutalist concrete on legs, with fins, deep windows, pipes, lamps and a tower, and divers who swim around it. [Section 14 of the design](docs/design.md) tells how they work.
+
+![A sunken station on the sea bed](docs/images/badfacility-outside.png)
 
 ![The dock of a sunken station](docs/images/badfacility-dock.png)
 
 ![Floor plans of a sunken station](docs/images/badfacility-sunken.svg)
 
-A Bad Ideas Works tool. This is version 0.7 of [the design](docs/design.md).
+A Bad Ideas Works tool. This is version 0.8 of [the design](docs/design.md).
 
 | Purpose | Its prize | In its round hall |
 | --- | --- | --- |
@@ -46,7 +48,8 @@ dotnet run -c Release --project src/BadFacility.App
 - **Cut open, All storeys, Outside:** drag to turn, right-drag to move, wheel to zoom.
 - **Walk:** W A S D, drag to look, E to use, Q to ride up, Shift to run, C to crouch. On a ladder W and S climb. The first ride down uses up the batteries. The generator
   brings light, lift and locked doors back; the ladders never need power. In a sunken station one begins beside the boat in the dark. Wheels turn slowly, only one door of an airlock opens at a time, and deep water keeps
-  one out until its pump has run.
+  one out until its pump has run. Through the hatch of the divers' lock, or by stepping into the pool, one gets out into the sea: W swims where you look, Q up, C down, Shift faster, and E at
+  the hatch or under the pool goes back in.
 
 The command line does the same without a window, `badfacility help` lists everything:
 
@@ -116,9 +119,14 @@ them, over all purposes, both docks, seven mixes of size and floors, and water f
 lock. 400 stations with settings picked at random (size, floors, purpose, dock, boat, water, style, condition, ways round) all passed, in 2.0 s each and 8.1 s at most. In Godot four of
 them, with 37 to 106 rooms, were walked through completely with every door open and no water. Five tried recipes for stations in the ground still give the models of 0.4.1.
 
+**New in 0.8:** the concrete around a sunken station has a proof of its own: no gap to be seen from the sea, a free way for the boat, a view from every window, legs under every building,
+and nothing that sticks out into a room. 400 stations with
+settings picked at random passed everything, with four running at once in 5.0 s each and 16.0 s at most. In Godot the concrete stopped every ray, the boat's way was free, and a body walked down the stair outside. Five tried
+recipes for stations in the ground still give the models of 0.4.1. Some fins and windows of sunken stations are in other places than in 0.7.
+
 ## What is missing
 
-- **The outside of sunken stations:** concrete shell, fins, stairs, pipes, legs and lamps.
+- **Outside a sunken station** there is only a flat sea bed, and the app draws some sand around it. Rocks, plants, wrecks and the submarine belong to the game.
 - **The surface base.** The plan has a place for it and dice of its own, but only lift house, ladder hut and stack are built.
 - More tools to change what was generated: moving rooms, or swapping one for another. Rooms can be locked, corridors and stairs not by themselves.
 - More purposes, and the conditions wrecked, burnt and overgrown.

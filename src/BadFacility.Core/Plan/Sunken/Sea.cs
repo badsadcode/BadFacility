@@ -83,6 +83,16 @@ public sealed class Sea
     public Dock Dock { get; internal set; } = null!;
     /// <summary>The order in which the planner expects the sections to be pumped out.</summary>
     public List<Section> Order { get; } = [];
+    /// <summary>The way of the boat to the dock, seen from above: from where it lies 25 m out into the sea, away from the station.</summary>
+    public Area Lane()
+    {
+        var dock = Dock.Room;
+        var outwards = dock.Middle - Of(dock).Rooms.Concat(Airlocks.Select(a => a.Room)).First(r => r.Job == "airlock").Middle;
+        int towards = MathF.Abs(outwards.X) > MathF.Abs(outwards.Y) ? outwards.X > 0 ? 0 : 2 : outwards.Y > 0 ? 1 : 3;
+        var lane = Dock.Clear;
+        var end = lane.Middle + Compass.Flat(towards) * 25;
+        return new(MathF.Min(lane.X0, end.X - lane.Width / 2), MathF.Min(lane.Z0, end.Y - lane.Length / 2), MathF.Max(lane.X1, end.X + lane.Width / 2), MathF.Max(lane.Z1, end.Y + lane.Length / 2));
+    }
     public Section Of(Room r) => Sections.First(s => s.Rooms.Contains(r));
     /// <summary>Where somebody stands who has just stepped out of the boat, and which way they look.</summary>
     public static (Vector3 At, int Facing) Arrival(Plan plan)

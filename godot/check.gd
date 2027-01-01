@@ -1,6 +1,6 @@
 extends Node3D
 ## Puts every station in stations/ into a flat height map with holes, rides down, walks a real physics body into every room, and leaves by
-## the ladder with the power off. In a sunken station it starts beside the boat and goes back there, and to the diver's lock. It reads only the exported files, so it also shows how a game can use them.
+## the ladder with the power off. In a sunken station it starts beside the boat and goes back there, and to the diver's lock, and then down the stair outside. It reads only the exported files, so it also shows how a game can use them.
 ##   badfacility make 3 godot/stations
 ##   godot --path godot --headless --import   and then   godot --path godot --headless --fixed-fps 60 [-- name]
 ##   With pictures, in a window:              godot --path godot --fixed-fps 60 -- --pictures [name]
@@ -82,7 +82,8 @@ func _build(id: String) -> void:
 		box.size = _vector(p.prop.size)
 		var at := Transform3D(Basis.looking_at(-_vector(p.way)), _vector(p.at) + Vector3.UP * box.size.y / 2)
 		_solid(box, at)
-	if not _sunken(): _height_map(id)
+	if _sunken(): _solid(WorldBoundaryShape3D.new(), Transform3D.IDENTITY) # a flat sea bed
+	else: _height_map(id)
 	_read_map(id)
 
 	person = CharacterBody3D.new()
@@ -253,11 +254,43 @@ func _tour(id: String) -> void:
 		if not await _go(id, func(s: Vector3i) -> bool: return _point(s).distance_to(berth) < 0.6, false, {}): return
 		if not await _go(id, func(s: Vector3i) -> bool: return _room(s) == escape and _way(s) == NONE, false, {}): return
 		print("  %s: walked %d m into all %d rooms, back to the boat and to the diver's lock without power" % [id, walked, all])
+		await _outside(id)
 		return
 	var hut: Dictionary = data.ways.filter(func(w: Dictionary) -> bool: return w.kind == "entrance" and "ladder_hut" in w.between)[0]
 	var outside := _vector(hut.at) + _vector(hut.facing) * 2
 	if not await _go(id, func(s: Vector3i) -> bool: return Vector2(_point(s).x - outside.x, _point(s).z - outside.z).length() < 0.6 and s.x == 0, false, {}): return
 	print("  %s: walked %d m into all %d rooms, and out by the ladder without power" % [id, walked, all])
+
+## The concrete of a sunken station seen from the sea: every building stops a ray from all sides, the boat's way is free, and the stair holds.
+func _outside(id: String) -> void:
+	var space := get_world_3d().direct_space_state
+	for h: Dictionary in data.outside.hulls: _expect(model.find_child(h.node, true, false) != null, "%s has no node %s" % [id, h.node])
+	for o: Dictionary in data.rooms:
+		var middle := (_vector(o.min) + _vector(o.max)) / 2
+		for i in 8:
+			var from := middle + Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 8) * 300 + Vector3.UP * 40
+			_expect(not space.intersect_ray(PhysicsRayQueryParameters3D.create(from, middle)).is_empty(), "%s: one looks from the sea into %s" % [id, o.id])
+	var lane: Array = data.outside.lane
+	var boat := BoxShape3D.new()
+	var low: float = data.dock.boat.at[1] - data.dock.boat.size[1] / 2
+	boat.size = Vector3(absf(lane[2][0] - lane[0][0]) - 0.1, 1.0, absf(lane[2][1] - lane[0][1]) - 0.1)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = boat
+	query.transform.origin = Vector3((lane[0][0] + lane[2][0]) / 2, low + 0.6, (lane[0][1] + lane[2][1]) / 2)
+	var hits := space.intersect_shape(query).map(func(h: Dictionary) -> String: return h.collider.get_parent().name)
+	hits.erase("room_" + data.dock.room) # the frame of a docking collar reaches out to the boat
+	_expect(hits.is_empty(), "%s: in the way of the boat stands %s" % [id, hits])
+	if data.outside.stairs == null: return
+	_place(_vector(data.outside.stairs[0]) + (_vector(data.outside.stairs[0]) - _vector(data.outside.stairs[1])).normalized() * Vector3(0.6, 0, 0.6))
+	for p: Array in data.outside.stairs:
+		var arrived := false
+		for i in 600:
+			var d := (_vector(p) - _feet()) * Vector3(1, 0, 1)
+			arrived = d.length() < 0.15 and absf(_feet().y - p[1]) < 0.4
+			if arrived: break
+			await _step(d.normalized() * minf(1, d.length() * 8))
+		if not _expect(arrived, "%s: stuck on the stair outside at %s on the way to %s" % [id, _feet(), p]): return
+	print("  %s: closed from outside, and a diver walked down the stair to the sea bed" % id)
 
 func _feet() -> Vector3: return person.global_position - Vector3.UP * capsule.height / 2
 func _place(feet: Vector3) -> void: person.global_position = feet + Vector3.UP * (capsule.height / 2 + 0.03)

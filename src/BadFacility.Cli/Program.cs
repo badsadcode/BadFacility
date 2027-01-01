@@ -15,7 +15,7 @@ catch (Exception e) when (e is ArgumentException or FormatException or IOExcepti
 internal static class Commands
 {
     private const string Help = """
-        BadFacility makes underground stations with what stands above them, and sunken ones from within.
+        BadFacility makes underground stations with what stands above them, and sunken ones on the sea bed.
 
           badfacility make    <recipe or seed> [out folder]   all files of one station
           badfacility plan    <recipe or seed> [file.svg]     only the floor plans, in a second
@@ -25,8 +25,7 @@ internal static class Commands
           badfacility help
 
         Settings that stand in for a recipe file, or change one:
-          --site NAME         underground, sunken: a complex of concrete buildings on the sea bed. It has
-                              no outside yet, so --look outside does not work for it
+          --site NAME         underground, sunken: a complex of concrete buildings on the sea bed
           --seed N            another station; rooms that the recipe locks stay
           --purpose NAME      laboratory, military, shelter, power_station
           --style NAME        industrial, bunker, clean
@@ -58,7 +57,7 @@ internal static class Commands
           --storey N          which one is cut open (1)
           --cut M             how high above its floor (2.7)
           --room ID           stand in this room; the names are on the floor plan
-          --eye X,Y,Z --at X,Y,Z   or stand here and look there; needs --room
+          --eye X,Y,Z --at X,Y,Z   or stand here and look there; needs --room or --look inside
           --power             the generator runs
           --yaw A --pitch A   where to look from, in radians
           --pixels WxH        (1600x1000)
@@ -218,7 +217,6 @@ internal static class Commands
         if (size.Length != 2 || !int.TryParse(size[0], out int width) || !int.TryParse(size[1], out int height) || width is < 16 or > 8192 || height is < 16 or > 8192) throw new ArgumentException("--pixels is written like 1600x1000.");
         string wanted = options.ContainsKey("room") ? "inside" : options.GetValueOrDefault("look", "cutaway");
         if (!Enum.TryParse<Look>(wanted, true, out var look)) throw new ArgumentException("--look is cutaway, storeys, outside or inside.");
-        if (recipe.Sunken && look == Look.Outside) throw new ArgumentException("A sunken station has no outside yet. --look is cutaway, storeys or inside.");
         View view;
         if (look == Look.Inside)
         {
@@ -233,6 +231,7 @@ internal static class Commands
         {
             int storey = Math.Clamp((int)number("storey", 1), 1, f.Plan.Lowest);
             view = View.Of(f, look, width, height, number("yaw", look == Look.Outside ? 0.8f : 0.5f), number("pitch", look == Look.Outside ? 0.3f : look == Look.Storeys ? 0.7f : 0.95f), storey) with { Cut = number("cut", 2.7f) };
+            if (look == Look.Outside && options.ContainsKey("power")) { var visit = new Visit(f); visit.SetPower(true); view = view with { Visit = visit }; }
         }
         view = view with { Mode = options.ContainsKey("wire") ? ViewMode.Wireframe : options.ContainsKey("clay") ? ViewMode.Clay : ViewMode.Shaded, Collision = options.ContainsKey("collision"), StandIns = !options.ContainsKey("no-props"), Level = (int)number("lod", -1) };
         using var camera = new Snapshot();

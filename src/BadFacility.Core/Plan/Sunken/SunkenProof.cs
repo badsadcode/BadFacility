@@ -89,11 +89,7 @@ public static class SunkenProof
 
         var ground = plan.Rooms.Where(r => r.Floor < 1).Select(r => r.Id + " is too low").ToList();
         // The boat comes from outside. Nothing may hang in its way below the dock, or beside it if it lies outside.
-        var outwards = dock.Middle - sea.Of(dock).Rooms.Concat(sea.Airlocks.Select(a => a.Room)).First(r => r.Job == "airlock").Middle;
-        int towards = MathF.Abs(outwards.X) > MathF.Abs(outwards.Y) ? outwards.X > 0 ? 0 : 2 : outwards.Y > 0 ? 1 : 3;
-        var lane = sea.Dock.Clear;
-        var end = lane.Middle + Compass.Flat(towards) * 25;
-        lane = new(MathF.Min(lane.X0, end.X - lane.Width / 2), MathF.Min(lane.Z0, end.Y - lane.Length / 2), MathF.Max(lane.X1, end.X + lane.Width / 2), MathF.Max(lane.Z1, end.Y + lane.Length / 2));
+        var lane = sea.Lane();
         foreach (var r in plan.Rooms.Where(r => r.Bounds.Metres.Touches(lane) && (sea.Blocks.First(b => b.Theme == "dock").Rooms.Contains(r) ? r.Level > sea.Main : sea.Dock.Kind == "collar" || r.Level >= sea.Main))) ground.Add($"{r.Id} is in the way of the boat");
         if (sea.Dock.Kind == "pool" && dock.Floor < plan.Recipe.Boat.Height + 1) ground.Add("the boat touches the ground");
         All("ground", "Nothing touches the sea bed, and the boat gets in", ground, $"lowest floor {plan.Rooms.Min(r => r.Floor):0.0} m above it");

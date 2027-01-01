@@ -43,6 +43,7 @@ floors, and one floor in size `small`.
 | --- | --- |
 | `room_<id>` | The walls, floor and ceiling of a room. Pipes, lamps and stairs are nodes of their own |
 | `<part>-colonly` | Collision, below the part it belongs to. Godot makes static bodies from the name, others read `extras.noor.collision` |
+| `hull_<id>`, `outside_stairs`, `outside_lamps` | Only in a sunken station: the concrete of a building or passage, seen from the sea. See below |
 | with `extras.moves` | A moving part. `works` is the way it belongs to, `axis` its direction, `rest` where it stands in the file, `max` how far it goes. **`kind` `slide`: position = position in the file + axis × (wanted − rest), in metres. `kind` `turn`: turn it about `axis`, through its own origin, by wanted − rest in radians** (right-handed). The game moves it, collision included |
 | with `extras.glows` | The bright part of a lamp or sign. Its lamp stands in `lamps` |
 | with `extras.prop` | An empty node where a prop belongs. There is no model |
@@ -66,7 +67,15 @@ and `extras.badfacility` says what they are with `kind`:
 | `Hide_<id>` | `kind` `locker` or `niche`, and how many it `fits`. It looks into the room |
 
 A sunken station has `spawn.player` where one steps out of the boat, and two `entrance` markers: `dock_entrance` (`main`) and `escape_entrance` (`service`), the diver's lock.
-Its outside isn't built: seen from the sea, walls have no outer face.
+
+**Outside** every building and every passage has one node `hull_<id>` with its walls, legs, fins and pipes, and there are `outside_stairs`, `outside_lamps` and a node for the glowing part of each lamp. They
+belong to no room, so a game draws them when somebody is in the sea or looks out of a window. Two things to know:
+
+- They are large, so their coarser levels come later than those of rooms. The manifest has `badfacility.nodeDistances` for what is inside and `badfacility.hullDistances` for what is outside, in
+  metres to the nearest point of the node.
+- In level 2 the windows of the hull are closed with dark panes. Seen from so far away, the rooms need not be drawn.
+
+There is no sea bed in the model. Legs, plinths and fins reach 2.5 m below height 0.
 
 ## name.facility.json
 
@@ -102,6 +111,12 @@ A ride that has begun should be finished. The walk mode does that. A game that c
 | `dock` | `kind`, `room`, `opening` (the pool, or the hatch in the wall), `clear` (to be kept free of rock), and `arrival`, where one stands after stepping out, and the docked `boat`: `at` is its middle, `facing` the direction it lies in, `size` its width, height and length |
 | `blocks` | The buildings: `theme` and `rooms` |
 | `buttresses` | Fins on the outside, from the sea bed up to the ceiling of the floor `upToFloor` |
+| `outside.hulls` | For each building and passage its `node`, what it `belongsTo`, and the height of its `roof` |
+| `outside.nodes` | All nodes that stand in the sea |
+| `outside.tower` | The top of the tower, a landmark. `null` if there is none |
+| `outside.platform`, `outside.stairs` | In front of the divers' hatch. The stair is a line of points from its upper end to the sea bed, or `null` where there is no space for one |
+| `outside.lane` | The way of the boat to the dock, 25 m out into the sea. Keep it free of rock |
+| `lamps` outside | Their `room` is `null`. The circuits feed them as `outside_lamps` and `outside_emergency_lamps` |
 | `sections` | What fills with water as one. `rooms`; `ways` that lead out of it; `state` (`dry`, `part`, `flooded`); `water`, the height at the start, or `null`; `volume` in m³; `spill`, the lowest edge of its openings; `pump`, a control |
 | `sections.levels` | Pairs of height and volume below it, every half metre. Between two of them one may interpolate. What stands in the rooms is not taken off |
 | `airlocks` | `room`, and its two `doors`, the inner one first. They may never be open together |

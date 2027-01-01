@@ -95,11 +95,17 @@ public sealed partial class Builder
     private void Flight(Fixture f)
     {
         var (b, solid) = On(f.Room);
-        Vector3 way = Compass.Vector(f.Facing), side = Compass.Vector(f.Facing + 1), up = Vector3.UnitY;
+        Vector3 way = Compass.Vector(f.Facing);
         float run = f.Facing % 2 == 0 ? f.Foot.Width : f.Foot.Length, half = (f.Facing % 2 == 0 ? f.Foot.Length : f.Foot.Width) / 2, floor = f.Room.Floor + f.Above;
-        bool onFloor = f.Above == 0;
-        Vector3 low = Geo.Flat(f.Foot.Middle, floor) - way * (run / 2), high = low + way * run + up * f.Height;
-        Vector3 under = onFloor ? -up * f.Height : -up * 0.4f, start = onFloor ? low : low - up * 0.4f;
+        Steps(b, solid, Geo.Flat(f.Foot.Middle, floor) - way * (run / 2), Compass.Flat(f.Facing), run, half, f.Height, f.Above == 0);
+    }
+
+    /// <summary>Steps of concrete from a point upwards, with a rail on both sides. On the floor they are solid down to it, otherwise a slab.</summary>
+    private void Steps(MeshBuilder b, Solid solid, Vector3 low, Vector2 towards, float run, float half, float rise, bool onFloor)
+    {
+        Vector3 way = Geo.Flat(towards, 0), side = new(-way.Z, 0, way.X), up = Vector3.UnitY;
+        Vector3 high = low + way * run + up * rise;
+        Vector3 under = onFloor ? -up * rise : -up * 0.4f, start = onFloor ? low : low - up * 0.4f;
         // What one walks on is a slope, as with all stairs.
         solid.Block([start - side * half, start + side * half, low + side * half, low - side * half], [high - side * half + under, high + side * half + under, high + side * half, high - side * half]);
         int steps = _level switch { 0 => 25, 1 => 13, _ => 7 };
@@ -107,7 +113,7 @@ public sealed partial class Builder
         for (int i = 0; i < steps; i++)
         {
             // Half a step above and half below the slope.
-            float s0 = run * i / steps, s1 = run * (i + 1) / steps, y0 = f.Height * i / steps, y1 = f.Height * (i + 1) / steps, drop = f.Height / steps / 2;
+            float s0 = run * i / steps, s1 = run * (i + 1) / steps, y0 = rise * i / steps, y1 = rise * (i + 1) / steps, drop = rise / steps / 2;
             Vector3 P(float s, float y, float c) => low + way * s + up * (y - drop) + side * c;
             var worn = Dirty(stone, P(s0, y1, 0), 1.2f);
             b.Quad(P(s0, y1, -half), P(s0, y1, half), P(s1, y1, half), P(s1, y1, -half), up, Material.Concrete, worn);
@@ -331,7 +337,7 @@ public sealed partial class Builder
     private string MainState => _plan.Recipe.Works ? "on" : "off";
 
     /// <summary>A part that is seen only while its lamp burns.</summary>
-    private void Glow(string id, Room room, Vector3 at, Action<MeshBuilder, Vector3> draw, Lamp lamp)
+    private void Glow(string id, Room? room, Vector3 at, Action<MeshBuilder, Vector3> draw, Lamp lamp)
     {
         string name = id + "_glow";
         var (mesh, _) = On(name, room, () => new Part(name, room) { At = at, Lamp = lamp });

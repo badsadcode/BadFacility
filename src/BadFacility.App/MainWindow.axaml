@@ -30,7 +30,7 @@
           <Button x:Name="ShuffleButton" Grid.Column="1" Classes="primary" Content="Shuffle" ToolTip.Tip="Another station with the same settings. Locked rooms stay" />
         </Grid>
         <TextBlock Classes="group" Text="Where it lies" />
-        <ListBox x:Name="SiteList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Where it lies"><ListBoxItem>Underground</ListBoxItem><ListBoxItem ToolTip.Tip="Concrete buildings on the sea bed. Only from within so far">Under water</ListBoxItem></ListBox>
+        <ListBox x:Name="SiteList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Where it lies"><ListBoxItem>Underground</ListBoxItem><ListBoxItem ToolTip.Tip="Concrete buildings on the sea bed, with passages between them">Under water</ListBoxItem></ListBox>
         <StackPanel x:Name="LocksPanel">
           <TextBlock Classes="group" Text="Locked rooms" />
           <TextBlock x:Name="LocksText" Classes="muted" TextWrapping="Wrap" />
@@ -79,7 +79,7 @@
       <Border Padding="10,7">
         <Grid ColumnDefinitions="Auto,*,Auto">
           <ListBox x:Name="LookList" Classes="segments">
-            <ListBoxItem>Floor plan</ListBoxItem><ListBoxItem>Cut open</ListBoxItem><ListBoxItem>All storeys</ListBoxItem><ListBoxItem x:Name="OutsideItem">Outside</ListBoxItem><ListBoxItem>Walk</ListBoxItem>
+            <ListBoxItem>Floor plan</ListBoxItem><ListBoxItem>Cut open</ListBoxItem><ListBoxItem>All storeys</ListBoxItem><ListBoxItem>Outside</ListBoxItem><ListBoxItem>Walk</ListBoxItem>
           </ListBox>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
             <Button x:Name="TopButton" Content="From above" />

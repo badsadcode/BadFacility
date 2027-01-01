@@ -22,12 +22,14 @@ internal static class Shaders
         uniform int uMode;    // 0 textured, 1 one colour, 2 clay, 3 colours of the vertices, 4 a lamp that burns
         uniform int uLook;    // 0 and 1 cut open, 2 outside, 3 inside
         uniform vec4 uLampAt[16]; uniform vec3 uLampColor[16]; uniform vec4 uLampWay[16]; uniform int uLampCount;
+        uniform vec2 uWater;  // how much of the daylight comes down through the sea, and how thick the water is, per metre. Zero in the air
+        uniform vec3 uDeep;   // the colour in which everything far away ends
         out vec4 oColor;
         vec3 finish(vec3 c) { c *= 0.9; c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
         void main() {
             if (vWorld.y > uBetween.y || vWorld.y < uBetween.x) discard;
             if (uMode == 1) { oColor = vec4(uTint, 1.0); return; }
-            if (uMode == 4) { oColor = vec4(finish(vColor * 3.5), 1.0); return; }
+            if (uMode == 4) { oColor = vec4(finish(mix(uDeep, vColor * 3.5, exp(-uWater.y * 0.6 * length(uEye - vWorld)))), 1.0); return; }
             vec3 n = normalize(vNormal), base = vColor, view = normalize(uEye - uShift - vWorld);
             float rough = 0.8, metal = 0.0, hollow = 1.0;
             if (uMode == 0) {
@@ -46,11 +48,13 @@ internal static class Shaders
             if (uLook < 2) {
                 vec3 sky = mix(vec3(0.55, 0.52, 0.50), vec3(1.0, 1.0, 1.02), n.y * 0.5 + 0.5);
                 light = base * hollow * (sky * 1.15 + vec3(1.0, 0.93, 0.82) * max(dot(n, normalize(vec3(-0.45, 0.65, 0.6))), 0.0) * 1.1);
-            } else if (uLook == 2) {
+            } else if (uLook == 2 && uWater.x <= 0.0) {
                 vec3 sun = normalize(vec3(0.45, 0.62, 0.60)), sky = mix(vec3(0.34, 0.34, 0.31), vec3(0.58, 0.66, 0.78), n.y * 0.5 + 0.5);
                 light = base * hollow * (sky * 0.8 + vec3(1.8, 1.65, 1.4) * max(dot(n, sun), 0.0)) + mirror * pow(max(dot(n, normalize(sun + view)), 0.0), shine) * strong;
             } else {
                 light = base * hollow * uAmbient * (0.75 + 0.25 * n.y);
+                // In the sea, a dim blue light comes from above and a little from everywhere.
+                if (uWater.x > 0.0) light = base * hollow * uWater.x * vec3(0.50, 0.82, 1.0) * (0.24 + 0.16 * n.y + 1.3 * max(dot(n, normalize(vec3(0.62, 0.62, 0.48))), 0.0));
                 for (int i = 0; i < uLampCount; i++) {
                     vec3 to = uLampAt[i].xyz - vWorld; float far = length(to); to /= far;
                     float edge = max(1.0 - pow(far / uLampAt[i].w, 4.0), 0.0), turned = max(dot(n, to), 0.0);
@@ -62,6 +66,7 @@ internal static class Shaders
                 vec3 to = uEye - vWorld; float far = length(to), cone = smoothstep(0.80, 0.97, dot(-to / far, uTorch));
                 light += vec3(1.0, 0.96, 0.88) * 9.0 * cone / (far * far + 2.5) * (dull * max(dot(n, to / far), 0.0) + mirror * pow(max(dot(n, view), 0.0), shine) * strong);
             }
+            if (uWater.y > 0.0) light = mix(uDeep, light, exp(-uWater.y * length(uEye - vWorld)));
             oColor = vec4(finish(light), 1.0);
         }
         """;

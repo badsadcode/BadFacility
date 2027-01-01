@@ -11,8 +11,9 @@ namespace BadFacility.Core;
 public sealed record Move(Vector3 Axis, float Max, float Rest, string Works, bool Turns = false);
 
 /// <summary>A lamp. Its glowing part is a node of its own: hide it, and the light is out.</summary>
+/// <param name="Room">The room it lights, or null for one in the open.</param>
 /// <param name="State">on, emergency, off or broken, as somebody finds it.</param>
-public sealed record Lamp(string Id, Room Room, Vector3 At, Vector3 Facing, string State, string Circuit, string Color, float Candela, float Range);
+public sealed record Lamp(string Id, Room? Room, Vector3 At, Vector3 Facing, string State, string Circuit, string Color, float Candela, float Range);
 
 /// <summary>One node of the model: a room with everything built into it, a building from outside, or something that moves or glows.</summary>
 public sealed class Part(string name, Room? room)

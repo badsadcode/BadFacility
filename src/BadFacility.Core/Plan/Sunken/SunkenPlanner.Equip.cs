@@ -281,6 +281,9 @@ public sealed partial class SunkenPlanner
             {
                 int step = way is 0 or 1 ? 1 : -1, first = way is 0 or 1 ? line : line - 1;
                 for (int i = 0; i < 12; i++) for (int j = -half; j <= half; j++) if (_taken[r.Level].Contains(way % 2 == 0 ? (first + i * step, c + j) : (c + j, first + i * step))) return false;
+                // The roof of a high room on a lower floor, such as the dock, may reach up to the glass.
+                foreach (var high in _plan.Rooms.Where(o => o.Floor < r.Floor - 1 && o.Ceiling + 0.4f > r.Floor + 0.6f))
+                    for (int i = 0; i < 6; i++) for (int j = -half - 1; j <= half + 1; j++) if (high.Cells.ContainsKey(way % 2 == 0 ? (first + i * step, c + j) : (c + j, first + i * step))) return false;
                 return true;
             }
         }
@@ -314,7 +317,7 @@ public sealed partial class SunkenPlanner
         for (int go = 0; go < 30 && SunkenProof.FarthestFromHide(_plan) is var (far, room) && far > SunkenProof.HideWithin; go++) if (!Put(room!) && !_plan.WaysOf(room!).Any(w => w.Other(room!) is { } next && next.Level == _main && Good(next) && Put(next))) break;
     }
 
-    /// <summary>Fins of concrete along the outer walls of the main floor, as far up as nothing reaches out above them.</summary>
+    /// <summary>Fins of concrete along the outer walls of the main floor, and on up the floors above as long as their walls stand in the same line.</summary>
     private void Buttresses(List<Site> sites)
     {
         foreach (var s in sites) for (int way = 0; way < 4; way++)
@@ -330,10 +333,13 @@ public sealed partial class SunkenPlanner
                 if (!Enumerable.Range(_main, _recipe.Depth - _main + 1).All(l => Free(l, 5))) continue;
                 Vector2 face = x ? new(Compass.Line(line) + step * 0.5f, c * Compass.Square) : new(c * Compass.Square, Compass.Line(line) + step * 0.5f);
                 var foot = Area.Before(face, way, 0.6f, 1.5f);
-                if (_plan.Ways.Any(w => (w.B is null || w.Kind == WayKind.Bulkhead) && w.Level >= _main && Vector2.Distance(w.At, face) < w.Width / 2 + 1)) continue;
-                if (_sea.Dock.Clear.Touches(foot)) continue;
+                if (_plan.Ways.Any(w => (w.B is null || w.Kind == WayKind.Bulkhead) && w.Level >= _main && (Vector2.Distance(w.At, face) < w.Width / 2 + 1 || Before(w)))) continue;
+                // A lower floor may stand back, and then the fin would stand alone in the view from its windows.
+                bool Before(Way w) => w.Kind == WayKind.Window && w.Facing == way && MathF.Abs(Vector2.Dot(face - w.At, Compass.Flat(way + 1))) < w.Width / 2 + 0.8f && Vector2.Dot(face - w.At, Compass.Flat(way)) is > -0.5f and < 7;
+                if (_sea.Lane().Touches(foot)) continue; // the boat comes along here
                 int top = _main;
-                while (top > 1 && s.Levels.Contains(top - 1) && Free(top - 1, 4)) top--;
+                while (top > 1 && s.Levels.Contains(top - 1) && Free(top - 1, 4) && Flush(top - 1) && !_plan.Ways.Any(w => w.B is null && w.Level == top - 1 && Vector2.Distance(w.At, face) < w.Width / 2 + 1)) top--;
+                bool Flush(int level) { for (int j = -1; j <= 1; j++) if (!_taken[level].Contains(x ? (first - step, c + j) : (c + j, first - step))) return false; return true; }
                 _sea.Buttresses.Add((s.Block, foot, top));
             }
         }
@@ -342,8 +348,8 @@ public sealed partial class SunkenPlanner
     private void Wire()
     {
         var lit = _plan.Rooms;
-        _plan.Circuits.Add(new("emergency", "batteries", [.. lit.Select(r => "emergency_lamps_" + r.Id)], !_recipe.Works));
-        _plan.Circuits.Add(new("main", "generator_1", [.. _plan.Ways.Where(w => w.Circuit == "main").Select(w => w.Id), .. _sea.Order.Select(s => s.Pump!.Id), .. lit.Select(r => "lamps_" + r.Id)], _recipe.Works));
+        _plan.Circuits.Add(new("emergency", "batteries", [.. lit.Select(r => "emergency_lamps_" + r.Id), "outside_emergency_lamps"], !_recipe.Works));
+        _plan.Circuits.Add(new("main", "generator_1", [.. _plan.Ways.Where(w => w.Circuit == "main").Select(w => w.Id), .. _sea.Order.Select(s => s.Pump!.Id), .. lit.Select(r => "lamps_" + r.Id), "outside_lamps"], _recipe.Works));
         foreach (var w in _plan.Ways.Where(w => w.Release is not null).ToList())
         {
             var at = w.Face(w.Release!) + Compass.Flat(w.Facing + 1) * (w.Width / 2 + 0.45f);

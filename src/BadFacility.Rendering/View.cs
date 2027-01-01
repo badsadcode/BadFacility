@@ -52,6 +52,12 @@ public sealed record View(int Width, int Height, Vector3 Eye, Vector3 Target)
     {
         var points = new List<Vector3>();
         void Add(Area a, float y0, float y1) { foreach (float x in new[] { a.X0, a.X1 }) foreach (float z in new[] { a.Z0, a.Z1 }) { points.Add(new(x, y0, z)); points.Add(new(x, y1, z)); } }
+        if (look == Look.Outside && f.Plan.Sea is { } sea)
+        {
+            foreach (var b in sea.Blocks) foreach (var r in b.Rooms) Add(r.Bounds.Metres.Grow(1.5f), 0, r.Ceiling + 1);
+            if (f.Hull is { } hull) { Add(hull.Platform, 0, sea.Escape.Ceiling); points.AddRange(hull.Stairs?.Line ?? []); }
+            return points;
+        }
         if (look == Look.Outside) { foreach (var b in f.Plan.Buildings) Add(b.Outer.Grow(2), 0, b.Id == "lift_house" ? 11 : b.Roof); foreach (var s in f.Plan.Signs) Add(s.Foot, 0, s.Height); return points; }
         for (int l = 1; l <= f.Plan.Lowest; l++)
         {

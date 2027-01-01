@@ -100,6 +100,8 @@ public sealed class WalkMap
                 {
                     if (up < Steepest || y < level.From || y >= level.To) continue;
                     var at = new Vector3(px, y, pz);
+                    // Around a sunken station there is water. Nobody walks on its roofs or on the platform of the divers.
+                    if (_plan.Sea is not null && RoomAt(at) < 0 && WayAt(at) < 0) continue;
                     // Whoever sees the back of a face above is inside something solid.
                     var (above, open) = Soup.Ray(at + Vector3.UnitY * 0.05f, Vector3.UnitY, 12);
                     if (!open) continue;

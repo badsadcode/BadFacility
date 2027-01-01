@@ -128,7 +128,13 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
             var eye = visit.Feet + Vector3.UnitY * _eyes;
             view = view with { Eye = eye, Target = eye + new Vector3(MathF.Sin(_heading) * MathF.Cos(_tilt), MathF.Sin(_tilt), -MathF.Cos(_heading) * MathF.Cos(_tilt)), Angle = 1.2f, Visit = visit };
         }
-        else view = view with { Eye = _target + Way * _distance, Target = _target, Angle = 0.6f };
+        else
+        {
+            var eye = _target + Way * _distance;
+            // Nothing is to be seen from below the sea bed.
+            if (Look.Look == Rendering.Look.Outside && _facility.Plan.Sea is not null) eye.Y = MathF.Max(eye.Y, 0.8f);
+            view = view with { Eye = eye, Target = _target, Angle = 0.6f };
+        }
         try
         {
             _renderer.Show(_facility);
@@ -179,9 +185,12 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         _heading += (Pressed(Key.Right, Key.Right) - Pressed(Key.Left, Key.Left)) * time * 1.9f;
         var (s, c) = MathF.SinCos(_heading);
         var way = new Vector2(s, -c) * ahead + new Vector2(c, s) * side;
-        visit.Step(new Wish(way, visit.OnLadder ? ahead : 0, _keys.Contains(Key.LeftShift), _keys.Contains(Key.C)), time);
+        float up = visit.OnLadder ? ahead : 0;
+        // In the sea one swims where one looks.
+        if (visit.Swims) (way, up) = (new Vector2(s, -c) * (ahead * MathF.Cos(_tilt)) + new Vector2(c, s) * side, ahead * MathF.Sin(_tilt) + Pressed(Key.Q, Key.Q) - Pressed(Key.C, Key.C));
+        visit.Step(new Wish(way, up, _keys.Contains(Key.LeftShift), _keys.Contains(Key.C)), time);
         _eyes += (visit.Height - Eyes - _eyes) * MathF.Min(1, time * 10);
-        Walked?.Invoke(visit.OfferUp() is { } up ? $"{visit.Offer()} · Q: {up}" : visit.Offer(), visit.Room is { } r ? PlanDrawing.Words(r.Id) : "outside", visit.Said, Wet(visit));
+        Walked?.Invoke(visit.OfferUp() is { } ride ? $"{visit.Offer()} · Q: {ride}" : visit.Offer(), visit.Room is { } r ? PlanDrawing.Words(r.Id) : visit.Swims ? "in the sea" : "outside", visit.Said, Wet(visit));
         RequestNextFrameRendering();
     }
 

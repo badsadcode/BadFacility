@@ -451,7 +451,7 @@ BadCaves.
 - [x] Atriums (0.4): a round hall 19.5 to 22.5 m across and two to four storeys high. Its place is drawn before any room is planned and then treated like a locked room, so
   every storey is planned around it. Four storeys is the limit: from one balcony through the door of another one never sees farther than the 45 m of section 6.
 - [x] The prize on the deepest floor, or wherever the seed wants it, and a shortest walk from the generator to it (0.5).
-- [x] Sunken stations (0.6), as floor plans, data and proof. Section 14. No model yet.
+- [x] Sunken stations, section 14: floor plans, data and proof (0.6), the inside (0.7), the outside (0.8).
 - [ ] Open stairs from balcony to balcony, and windows from the rooms beside an atrium.
 - [ ] A ramp, collapses, breakable walls, keys, decontamination, the way into BadCaves.
 
@@ -484,14 +484,14 @@ Up to six floors, more purposes and styles, flooding, facilities made during the
 3. **Noor Interchange or not?** The studio's rules ask for it, the newer Bad generators don't follow it. This document follows the rules. If you have dropped it, sections 8 and
    8.3 get shorter.
 4. **May the lift trap people for a moment?** Riding when the power dies is a great scene once. Proposal: only in the lobby in step 1, in the car later.
-5. ~~Is the sunken station a new type in BadFacility, or BadDepths?~~ A new type in BadFacility (Tom). See 14.6.
+5. ~~Is the sunken station a new type in BadFacility, or BadDepths?~~ A new type in BadFacility (Tom). See 14.7.
 
 ## 14. A sunken station
 
 A complex of concrete buildings **on the sea bed** instead of rooms in the ground. One arrives by submarine, and part of it is under water. The mood is the opposite of the big
 halls: dark, cut off, and every sound counts. `"site": "sunken"` in the recipe asks for one.
 
-**Built so far (0.7): the plan and the whole inside,** with collision, walking map, lamps and places for props. One can walk through it in the app. From outside there is nothing to see yet.
+**Built: the plan (0.6), the whole inside (0.7)** with collision, walking map, lamps and places for props, **and the outside (0.8).** One can walk through it and swim around it in the app.
 
 ![Floor plans of a sunken station](images/badfacility-sunken.svg)
 
@@ -564,17 +564,41 @@ These are measured on the plan. On the finished mesh, with collision and furnitu
 
 `Furnisher` takes away furniture that stands in the way of the large body, of a switch, a pump or a hiding place.
 
-### 14.5 What comes next
+### 14.5 The outside
+
+`Build/Hull.cs` decides where there is concrete, and `Builder.Hull.cs` makes faces and details from it.
+
+The hull is a grid like the plan: squares of half a metre, with a layer wherever the height of something changes. Each building and each passage fills its squares: one around every room, thicker roofs,
+ledges where floors meet, parapets, and a tower on the building with the great hall. Equal neighbours become one large face, and where two bodies of concrete touch there is none. So there are no
+gaps, no matter how the rooms lie, and few triangles.
+
+- **Kept free:** the view from each window, the space in front of a hatch, and the way of the boat. Every other piece asks first whether its place is free.
+- **Standing:** a building close to the sea bed stands on a plinth, all others on legs or slabs. Their feet go 2.5 m into the ground, so the ground of a game may be uneven.
+- **Fins** run from the sea bed up the walls. Where an upper floor reaches out, they carry it.
+- **The divers' hatch** has a platform, and a stair down to the sea bed where there is space for one.
+- **Lamps:** red ones on batteries at the hatches and on the tower burn without power, white ones wait for the generator.
+- **Far away:** the second level leaves out the small things, the third one the window frames as well, and it closes the windows with dark panes, because the rooms behind them are not drawn then.
+
+| Check | Rule |
+| --- | --- |
+| `hull_closed` | Seen from the sea there is no gap. 60 rays into every room |
+| `hull_boat` | Nothing stands in the way of the boat |
+| `hull_inside` | Nothing from outside sticks out into a room |
+| `hull_windows` | From every window one looks at least 3 m into the sea |
+| `hull_stands` | Every building stands on something |
+| `hull_stairs` | A body can go from the hatch over platform and stair to the sea bed |
+
+### 14.6 The order of work
 
 1. ~~Plan and proof~~ (0.6)
 2. ~~Inside: rooms, pressure doors, windows, crawl ways, hiding places, props, the app~~ (0.7)
-3. **Outside:** raw concrete in large forms, fins, stairs and pipes on the walls, legs, lamps, and coarser levels for far away. The fins are in the data already.
+3. ~~Outside: concrete in large forms, fins, stairs, pipes, legs, lamps, coarser levels, swimming in the app~~ (0.8)
 
-### 14.6 Name and place
+### 14.7 Name and place
 
 **Decided (Tom, 2027-01-01): a new type in BadFacility,** not a tool of its own. One walking map, one proof, one app and one file format serve both.
 
-### 14.7 Other kinds, one line each
+### 14.8 Other kinds, one line each
 
 - **Mine:** rough tunnels, a shaft with a cage, rails, collapsed galleries, a way into BadCaves.
 - **Overrun:** walls broken through between rooms, growth, nests. Better a condition than a type, so that any station can have it.

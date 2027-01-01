@@ -137,7 +137,7 @@ public sealed partial class MainWindow : Window
     {
         bool plan = LookList.SelectedIndex == 0, walk = LookList.SelectedIndex == 4;
         HintText.Text = plan ? (_session.Recipe.Sunken ? "Click a room to see what it is" : "Click a room to lock it") + " · double-click to stand in it · drag to move · wheel to zoom"
-            : walk ? $"W A S D to walk · drag to look · E to use {(_session.Recipe.Sunken ? "" : "· Q to ride up ")}· Shift to run · C to crouch · on a ladder W and S climb"
+            : walk ? $"W A S D to walk · drag to look · E to use {(_session.Recipe.Sunken ? "" : "· Q to ride up ")}· Shift to run · C to crouch · on a ladder W and S climb{(_session.Recipe.Sunken ? " · in the sea W swims where you look, Q up, C down" : "")}"
             : "Drag to turn · right-drag to move · wheel to zoom · double-click to reset";
     }
 
@@ -194,9 +194,7 @@ public sealed partial class MainWindow : Window
         DockList.SelectedIndex = Array.IndexOf(Recipe.Docks, r.Dock);
         (BoatWidth.Value, BoatLength.Value, BoatHeight.Value) = ((decimal)r.Boat.Width, (decimal)r.Boat.Length, (decimal)r.Boat.Height);
         foreach (var (row, only) in _only) row.IsVisible = only == sunken;
-        OutsideItem.IsEnabled = !sunken;
         ShowHint();
-        if (sunken && LookList.SelectedIndex == 3) LookList.SelectedIndex = 1;
         DepthTitle.Text = sunken ? "Floors" : "Storeys below ground";
         DepthAbout.Text = sunken ? "Each building has one floor or more. The passages between them lie on the floor of the dock." : "Below the first lie big staircases, open halls, racks and one round hall. Large and deep stations take much longer to plan.";
         int most = sunken ? Recipe.MostSunkenDepth : Recipe.MostDepth;

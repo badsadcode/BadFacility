@@ -78,6 +78,18 @@ public static class SunkenData
             ["proof"] = List(f?.Checks ?? plan.Checks, c => new JsonObject { ["id"] = c.Id, ["rule"] = c.Rule, ["passed"] = c.Passed, ["detail"] = c.Detail }),
         };
         if (f is null) return all;
+        var hull = f.Hull!;
+        all["outside"] = new JsonObject
+        {
+            // Nodes that stand in the sea. The first ones are the concrete of a building or of a passage.
+            ["hulls"] = List(hull.Masses, m => new JsonObject { ["node"] = "hull_" + m.Id, ["belongsTo"] = m.Id, ["roof"] = m.Block is { } b ? Exporter.Short(hull.Roofs[b]) : Exporter.Short(m.Passage!.Ceiling + Hull.Below) }),
+            ["nodes"] = Exporter.Words(f.Parts.Where(p => p.Room is null).Select(p => p.Name)),
+            ["tower"] = hull.Tower is { } top ? Exporter.Numbers(top) : null,
+            ["platform"] = Exporter.Outline(hull.Platform),
+            ["stairs"] = hull.Stairs is { } s ? List(s.Line, p => Exporter.Numbers(p)) : null,
+            // What has to stay free of rock for the boat, from where it docks out into the sea.
+            ["lane"] = Exporter.Outline(sea.Lane()),
+        };
         all["lamps"] = Exporter.Lamps(f);
         all["walk"] = Exporter.Walk(f);
         return all;

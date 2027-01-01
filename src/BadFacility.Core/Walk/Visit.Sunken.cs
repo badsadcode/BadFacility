@@ -52,6 +52,8 @@ public sealed partial class Visit
         foreach (var a in _f.Plan.Sea?.Airlocks ?? []) if (a.Inner == w) _open.Remove(a.Outer.Id); else if (a.Outer == w) _open.Remove(a.Inner.Id);
     }
 
+    private bool PumpIsDone(Control c) => c.Kind == "pump" && _f.Plan.Sea!.Sections.First(s => s.Pump == c) is var section && (LevelOf(section) is null || _pumping.Contains(section));
+
     private (string Text, Action Do) PumpOffer(Control c)
     {
         var section = _f.Plan.Sea!.Sections.First(s => s.Pump == c);
@@ -97,11 +99,55 @@ public sealed partial class Visit
         }
     }
 
-    /// <summary>One wades, but does not swim: whoever would get in too deep stays where they were. Out of the pool one is helped back.</summary>
+    // ---------------------------------------------------------------- in the sea
+
+    private const float SwimSpeed = 2.2f, FastSwimSpeed = 4.5f;
+    /// <summary>How far somebody can swim away from the station, in metres.</summary>
+    private const float SwimRange = 60;
+
+    /// <summary>Somebody is out in the sea. There is nothing to breathe or to drown in here; a game adds that.</summary>
+    public bool Swims { get; private set; }
+
+    private static bool IsEscape(Way w) => w is { B: null, Id: "hatch_escape" };
+    private Way Escape => _f.Plan.Ways.First(IsEscape);
+
+    /// <summary>Out through the divers' lock. How the lock fills with water is left to the game.</summary>
+    private void Dive(Way hatch)
+    {
+        Put(Geo.Flat(hatch.At + Compass.Flat(hatch.Facing) * 1.3f, hatch.Bottom + 0.05f));
+        (Swims, Crouched) = (true, false);
+        Said = "Out in the sea. You swim where you look.";
+    }
+
+    /// <summary>The ways back in: the hatch one left through, and the pool.</summary>
+    private (string Text, Action Do)? WayIn()
+    {
+        var hatch = Escape;
+        var (dock, flat) = (_f.Plan.Sea!.Dock, new Vector2(Feet.X, Feet.Z));
+        if (Vector3.Distance(Feet, Geo.Flat(hatch.At, hatch.Bottom)) < 2.5f) return ("go in through the hatch", () => Put(Geo.Flat(hatch.At - Compass.Flat(hatch.Facing) * 1.3f, hatch.Bottom + 0.05f)));
+        if (dock.Kind == "pool" && dock.Opening.Grow(0.5f).Holds(flat) && Feet.Y > dock.Room.Floor - 5) return ("climb out of the pool", () => Put(Sea.Arrival(_f.Plan).At + Vector3.UnitY * 0.02f));
+        return null;
+    }
+
+    private void Swim(Wish wish, float time)
+    {
+        var way = Geo.Flat(wish.Way, wish.Up);
+        if (way.LengthSquared() > 1) way = Vector3.Normalize(way);
+        Feet += way * ((wish.Run ? FastSwimSpeed : SwimSpeed) * time);
+        Collide();
+        Area all = _f.Plan.Rooms.Select(r => r.Bounds.Metres).Aggregate((a, b) => new(MathF.Min(a.X0, b.X0), MathF.Min(a.Z0, b.Z0), MathF.Max(a.X1, b.X1), MathF.Max(a.Z1, b.Z1))).Grow(SwimRange);
+        // Above the pool there is air, and the sea bed is as deep as it gets.
+        var dock = _f.Plan.Sea!.Dock;
+        bool pool = dock.Kind == "pool" && dock.Room.Bounds.Metres.Holds(new Vector2(Feet.X, Feet.Z)) && Feet.Y < dock.Room.Ceiling;
+        float top = pool ? dock.Room.Floor - 1.9f : _f.Plan.Rooms.Max(r => r.Ceiling) + SwimRange / 2;
+        Feet = new(Math.Clamp(Feet.X, all.X0, all.X1), Math.Clamp(Feet.Y, 0.02f, top), Math.Clamp(Feet.Z, all.Z0, all.Z1));
+    }
+
+    /// <summary>One wades, but does not swim inside: whoever would get in too deep stays where they were. Through the pool one gets out into the sea.</summary>
     private void KeepDry(Vector3 before)
     {
         var dock = _f.Plan.Sea!.Dock.Room;
-        if (Feet.Y < dock.Floor - 0.9f && _f.Plan.Sea.Dock.Opening.Grow(0.2f).Holds(new Vector2(Feet.X, Feet.Z)) && _f.Plan.Sea.Dock.Kind == "pool") { Put(Sea.Arrival(_f.Plan).At); Said = "Cold. Back out of the pool."; return; }
+        if (Feet.Y < dock.Floor - 0.9f && _f.Plan.Sea.Dock.Opening.Grow(0.2f).Holds(new Vector2(Feet.X, Feet.Z)) && _f.Plan.Sea.Dock.Kind == "pool") { (Swims, Crouched, _fall) = (true, false, 0); Said = "Through the pool into the sea. You swim where you look."; return; }
         if (Feet.Y < _f.Plan.Rooms.Min(r => r.Floor) - 5) { Put(Sea.Arrival(_f.Plan).At); return; }
         float deep = Depth(Room, Feet.Y);
         if (deep <= Sea.Wade || deep <= Depth(RoomAt(before), before.Y) + 0.0001f) return;

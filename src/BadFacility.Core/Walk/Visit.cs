@@ -5,7 +5,7 @@ namespace BadFacility.Core;
 /// <summary>What somebody wants to do in this moment.</summary>
 /// <param name="Way">Where to walk, on the floor, at most 1 long.</param>
 /// <param name="PassBy">Walk past ladders without taking hold of them.</param>
-/// <param name="Up">On a ladder: 1 up, -1 down.</param>
+/// <param name="Up">On a ladder and in the sea: 1 up, -1 down.</param>
 public readonly record struct Wish(Vector2 Way, float Up = 0, bool Run = false, bool Crouch = false, bool PassBy = false);
 
 /// <summary>
@@ -71,7 +71,7 @@ public sealed partial class Visit
         Feet = Geo.Flat(door.At + Compass.Flat(door.Facing) * 2.9f, 0.05f);
     }
 
-    public void Put(Vector3 feet) { Feet = feet; _ladder = null; _fall = 0; }
+    public void Put(Vector3 feet) { Feet = feet; _ladder = null; _fall = 0; Swims = false; }
 
     /// <summary>Where a moving part is now.</summary>
     public Vector3 Where(Part p) => p.Move is null ? p.At : _movers[p.Name].At;
@@ -83,7 +83,7 @@ public sealed partial class Visit
     public bool CarMoves => _car is not null && MathF.Abs(_car.Rest - _car.Goal) > 0.001f;
 
     /// <summary>The room somebody is in, or null in the open.</summary>
-    public Room? Room => RoomAt(Feet);
+    public Room? Room => Swims ? null : RoomAt(Feet);
     public Room? RoomAt(Vector3 feet)
     {
         var flat = new Vector2(feet.X, feet.Z);
@@ -114,10 +114,13 @@ public sealed partial class Visit
     {
         var hand = Feet + Vector3.UnitY * 1.1f;
         if (_ladder is not null) return ("let go", () => { _ladder = null; });
+        if (Swims) return WayIn();
         if (InCar()) return !Power ? ("the lift has no power", () => { }) : Next(1) is { } stop ? ("ride down to " + Floor(stop), () => Ride(stop.Height)) : ("this is the lowest stop", () => { });
-        foreach (var c in _f.Plan.Controls.OrderBy(c => Vector3.Distance(c.At, hand)))
+        // Of two pumps side by side the one that still has something to do comes first.
+        foreach (var c in _f.Plan.Controls.Where(c => Vector3.Distance(c.At, hand) <= 1.7f).OrderBy(c => PumpIsDone(c) ? 1 : 0).ThenBy(c => Vector3.Distance(c.At, hand)))
         {
-            if (Vector3.Distance(c.At, hand) > 1.7f) break;
+            // Not through the wall it hangs on.
+            if (Vector3.Dot(hand - c.At, Compass.Vector(c.Facing)) < 0) continue;
             if (c.Kind == "switch") return Started ? ("the generator runs", () => { }) : ("start the generator", () => { Power = Started = true; Said = _car is null ? "The generator runs. Lamps, pumps and locked doors have power." : "The generator runs. Lamps, lift and locked doors have power."; });
             if (c.Kind == "button") return Power ? ("call the lift", () => Ride(c.At.Y - 1.25f)) : ("the lift has no power", () => { });
             if (c.Kind == "pump") return PumpOffer(c);
@@ -128,6 +131,7 @@ public sealed partial class Visit
         var door = _f.Plan.Ways.Where(w => w.HasLeaves && w.Kind != WayKind.Landing && w.State != "broken").Select(w => (Way: w, Far: Vector3.Distance(Geo.Flat(w.At, w.Bottom + 1.1f), hand))).Where(d => d.Far < 2.2f).OrderBy(d => d.Far).Select(d => d.Way).FirstOrDefault();
         if (HideOffer(hand, door) is { } hide) return hide;
         if (door is null) return null;
+        if (IsEscape(door)) return ("go out as a diver", () => Dive(door));
         if (Refused(door) is { } no) return (no, () => { });
         if (_open.Contains(door.Id)) return ("shut the door", () => _open.Remove(door.Id));
         if (door.Circuit is not null && !Power) return Room == door.Release ? ("open by hand", () => OpenUp(door)) : ("this door needs power", () => { });
@@ -155,6 +159,7 @@ public sealed partial class Visit
     private void Small(Wish wish, float time)
     {
         if (_f.Plan.Sea is null) MoveThings(time); else MoveSunken(time);
+        if (Swims) { Swim(wish, time); return; }
         if (_ladder is not null) { Climb(wish, time); return; }
         // Nobody stands up under a low ceiling.
         if (wish.Crouch && Person.Crouched > 0) Crouched = true;

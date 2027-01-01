@@ -5,7 +5,7 @@ namespace BadFacility.Core;
 /// <summary>
 /// Makes walls, floors, doors and machines from a finished plan, at one level of detail at a time. This file holds the shell of the rooms
 /// and what one walks on; Builder.Things.cs the generator and moving parts, Builder.Machines.cs what stands in the big halls, Builder.Surface.cs the buildings, Builder.Dressing.cs the rest.
-/// What only a station on the sea bed has is in Builder.Sunken.cs; Builder.Wiring.cs leads its cables and pipes.
+/// What only a station on the sea bed has is in Builder.Sunken.cs, and its outside in Builder.Hull.cs; Builder.Wiring.cs leads its cables and pipes.
 /// Every drawn piece that one can bump into has its simple shape in the solid, made at level 0.
 /// </summary>
 public sealed partial class Builder
@@ -30,7 +30,8 @@ public sealed partial class Builder
     }
 
     /// <summary>All parts of a place, with three levels of detail and what one bumps into.</summary>
-    public static List<Part> Build(Plan plan)
+    /// <param name="hull">The concrete of a sunken station, or null for one in the ground.</param>
+    public static List<Part> Build(Plan plan, Hull? hull = null)
     {
         var parts = new Dictionary<string, Part>();
         var order = new List<string>();
@@ -42,6 +43,7 @@ public sealed partial class Builder
             foreach (var w in plan.Ways) b.Opening(w);
             if (plan.Sea is not null) b.SunkenThings(); else { b.Things(); b.Surface(); }
             b.Dress();
+            if (hull is not null) { b._hull = hull; b.Outside(); }
         }
         // Small things that coarser levels leave out are simply empty there.
         foreach (var p in parts.Values) while (p.Levels.Count < 3) p.Levels.Add(new(p.Levels.Count));

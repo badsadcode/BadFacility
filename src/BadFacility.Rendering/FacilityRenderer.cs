@@ -53,7 +53,7 @@ public sealed unsafe class FacilityRenderer : IDisposable
         _facility = f;
         foreach (var r in f.Plan.Rooms) if (StandIns.Of(f.Plan, r) is { } b) _standIns[r] = b;
         // On the sea bed there is no ground to see, and a boat lies in the dock.
-        if (f.Plan.Sea is { } sea) { _boat = (StandIns.Boat(f.Plan), sea.Dock.Room); return; }
+        if (f.Plan.Sea is { } sea) { _boat = (StandIns.Boat(f.Plan), sea.Dock.Room); _ground = SeaBed(f.Plan); return; }
         var ground = Facility.GroundOf(f.Plan, 90);
         uint grass = Vertex.Pack(Geo.Linear(0x6C7358));
         _ground = Create([.. ground.Points.Select(p => new Vertex(p, Vector3.UnitY, default, grass))], [.. Enumerable.Range(0, ground.Points.Count)]);
@@ -68,8 +68,10 @@ public sealed unsafe class FacilityRenderer : IDisposable
         var everywhere = new Vector2(-1e6f, 1e6f);
         var here = v.Look == Look.Inside ? v.Visit?.RoomAt(v.Eye - Vector3.UnitY * 1.2f) : null;
         var sea = f.Plan.Sea;
-        if (sea is not null && v.Look == Look.Outside) v = v with { Look = Look.Cutaway }; // it has no outside yet
-        bool open = sea is null && (v.Look == Look.Outside || v.Look == Look.Inside && (here is null || here.Level == 0));
+        bool swims = sea is not null && (v.Look == Look.Outside || v.Look == Look.Inside && here is null);
+        // Through the windows of a dry room one looks out into the sea.
+        bool looksOut = sea is not null && !swims && v.Look == Look.Inside && here!.Sees.Any(i => Facing(f.Plan.Rooms[i]));
+        bool open = swims || looksOut || sea is null && (v.Look == Look.Outside || v.Look == Look.Inside && (here is null || here.Level == 0));
 
         void AddPart(Part part, Vector3 shift, Vector2 between, int level)
         {
@@ -104,11 +106,12 @@ public sealed unsafe class FacilityRenderer : IDisposable
             foreach (var part in f.Parts)
             {
                 // As a game does it: only what can be seen from here.
-                if (part.Room is null ? !open : v.Look == Look.Outside ? part.Room.Level != 0 : here is not null && !here.Sees.Contains(part.Room.Index) && !(part.Other is { } o && here.Sees.Contains(o.Index))) continue;
+                if (part.Room is null ? !open : v.Look == Look.Outside ? part.Room.Level != 0 && !Shows(part) : here is not null && !here.Sees.Contains(part.Room.Index) && !(part.Other is { } o && here.Sees.Contains(o.Index))) continue;
                 float far = part.Room is { } r ? Distance(v.Eye, r) : Vector3.Distance(v.Eye, part.At) * 0.5f;
+                if (sea is not null && part.Room is null) far = v.Look == Look.Outside ? 0 : Distance(v.Eye, part) * 0.4f;
                 AddPart(part, default, everywhere, v.Level >= 0 ? v.Level : far < 16 ? 0 : far < 34 ? 1 : 2);
             }
-            foreach (var r in f.Plan.Rooms) if (here is null || here.Sees.Contains(r.Index)) AddStandIns(r, default, everywhere);
+            foreach (var r in f.Plan.Rooms) if (here is null ? !swims || r == sea!.Dock.Room || Facing(r) : here.Sees.Contains(r.Index)) AddStandIns(r, default, everywhere);
             if (open) draws.Add(new(_ground!, default, default, everywhere, 3, null, null));
         }
         // Water is drawn last, because one sees through it. The exported model has none: a game makes its own.
@@ -124,7 +127,7 @@ public sealed unsafe class FacilityRenderer : IDisposable
         }
         if (v.Look is Look.Cutaway or Look.Storeys)
             for (int storey = 1; storey <= f.Plan.Lowest; storey++) { if (v.Look == Look.Storeys || storey == v.Storey) foreach (var r in f.Plan.Rooms.Where(r => r.Reaches(storey))) AddWater(r, v.Look == Look.Storeys ? View.Beside(f.Plan, storey) : default, View.FloorOf(f.Plan, storey) + v.Cut - 0.02f); }
-        else foreach (var r in f.Plan.Rooms) if (here is null || here.Sees.Contains(r.Index)) AddWater(r, default, 1e6f);
+        else if (!swims) foreach (var r in f.Plan.Rooms) if (here is null || here.Sees.Contains(r.Index)) AddWater(r, default, 1e6f);
         var solids = new List<(Gpu, Vector3, float)>();
         if (v.Collision) foreach (var part in f.Parts.Where(p => p.Solid.Count > 0 && (v.Look == Look.Outside ? p.Room is null : p.Room is { } r && (v.Look == Look.Inside ? here is null || here.Sees.Contains(r.Index) : r.Reaches(v.Storey))))) solids.Add((SolidOf(part), v.Visit?.Where(part) ?? part.At, v.Visit?.TurnOf(part) ?? 0));
         foreach (var d in draws) if (d.Material is { } m) Load(m);
@@ -133,21 +136,24 @@ public sealed unsafe class FacilityRenderer : IDisposable
         Reset();
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _msaa);
         _gl.Viewport(0, 0, (uint)v.Width, (uint)v.Height);
-        var back = v.Look == Look.Outside || open ? new Vector3(0.60f, 0.68f, 0.76f) : v.Look == Look.Inside ? sea is null ? default : new Vector3(0.008f, 0.035f, 0.05f) : new Vector3(0.085f, 0.10f, 0.115f);
+        var back = swims && v.Look == Look.Outside ? Deep : swims || looksOut ? Dark : v.Look == Look.Outside || open ? new Vector3(0.60f, 0.68f, 0.76f) : v.Look == Look.Inside ? sea is null ? default : new Vector3(0.008f, 0.035f, 0.05f) : new Vector3(0.085f, 0.10f, 0.115f);
         _gl.ClearColor(back.X, back.Y, back.Z, 1);
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         _gl.UseProgram(_look);
         Set("uViewProjection", v.Camera * v.Projection); Set("uEye", v.Eye); Set("uColor", 0); Set("uNormal", 1); Set("uOrm", 2);
         Set("uLook", (int)v.Look); Set("uTorch", v.Torch ? Vector3.Normalize(v.Target - v.Eye) : Vector3.Zero);
         Set("uTint", new Vector3(0.93f, 0.72f, 0.36f));
+        // From above one wants to see the whole station, so there the water is much clearer than for somebody who swims.
+        Set("uDeep", v.Look == Look.Outside ? new Vector3(0.0035f, 0.017f, 0.024f) : new Vector3(0.0014f, 0.0080f, 0.0125f)); _gl.Uniform2(At("uWater"), 0f, 0f);
         Room? lit = null;
         bool first = true;
         Material? bound = null;
         foreach (var d in draws.OrderBy(d => d.Room?.Index ?? -1).ThenBy(d => d.Material).Concat(water))
         {
-            if (v.Look == Look.Inside && (first || lit != d.Room)) { Lamps(f, v, d.Room); (lit, first) = (d.Room, false); }
+            if ((v.Look == Look.Inside || swims) && (first || lit != d.Room)) { Lamps(f, v, d.Room); (lit, first) = (d.Room, false); }
+            if (swims || looksOut) _gl.Uniform2(At("uWater"), d.Room is null ? v.Look == Look.Outside ? 0.9f : 0.30f : 0, v.Look == Look.Outside ? 0.006f : swims || d.Room is null ? 0.028f : 0);
             // Nothing outside waits for a lamp: there, the day is enough.
-            Set("uLook", v.Look == Look.Inside && d.Room is null ? 2 : (int)v.Look);
+            Set("uLook", swims || looksOut ? 3 : v.Look == Look.Inside && d.Room is null ? 2 : (int)v.Look);
             if (d.Material is { } m && _textures.TryGetValue(m, out var pictures) && bound != m) { Bind(0, pictures.Color); Bind(1, pictures.Normal); Bind(2, pictures.Orm); bound = m; }
             Set("uMode", v.Mode == ViewMode.Wireframe && d.Material is not null ? 1 : d.Mode);
             Set("uMove", d.Move); Turn(d.Turn); Set("uShift", d.Shift); _gl.Uniform2(At("uBetween"), d.Between.X, d.Between.Y);
@@ -178,6 +184,46 @@ public sealed unsafe class FacilityRenderer : IDisposable
 
     private static bool Burns(Lamp l, View v) => v.Visit is { } visit ? visit.Lit(l) : l.State is "on" or "emergency";
 
+    /// <summary>What one sees from outside through windows and open hatches: rooms with such an opening, and what belongs to them.</summary>
+    private bool Facing(Room r) => _facility!.Plan.WaysOf(r).Any(w => w.B is null);
+    private bool Shows(Part p) => _facility!.Plan.Sea is not null && p.Room is { } r && Facing(r);
+
+    private static float Distance(Vector3 p, Part part)
+    {
+        // Parts in the open begin at the origin, wherever they stand, so their points have to say how far they are.
+        float best = float.MaxValue;
+        foreach (var shape in part.Levels[2].Shapes.Values) for (int i = 0; i < shape.Vertices.Count; i += 3) best = MathF.Min(best, Vector3.DistanceSquared(p, shape.Vertices[i].Position + part.At));
+        return best == float.MaxValue ? Vector3.Distance(p, part.At) : MathF.Sqrt(best);
+    }
+
+    /// <summary>What the far end of the water looks like, from above and for a diver. They match uDeep after the shader has finished with it.</summary>
+    private static readonly Vector3 Deep = new(0.04f, 0.113f, 0.140f), Dark = new(0.025f, 0.065f, 0.087f);
+
+    /// <summary>The sea bed for the picture: sand with low dunes. A game has its own; the exported model ends in the ground.</summary>
+    private Gpu SeaBed(Plan plan)
+    {
+        const float step = 3, reach = 150;
+        var all = plan.Rooms.Select(r => r.Bounds.Metres).ToList();
+        float x0 = all.Min(a => a.X0) - reach, z0 = all.Min(a => a.Z0) - reach;
+        int nx = (int)((all.Max(a => a.X1) + reach - x0) / step) + 1, nz = (int)((all.Max(a => a.Z1) + reach - z0) / step) + 1;
+        float High(float x, float z)
+        {
+            // Flat where something stands, rough further out.
+            float near = all.Min(a => MathF.Max(MathF.Max(MathF.Max(a.X0 - x, x - a.X1), MathF.Max(a.Z0 - z, z - a.Z1)), 0)), out_ = Math.Clamp(near / 60, 0, 1);
+            return (Noise.At(new(x * 0.07f, 0, z * 0.07f), 5) - 0.5f) * 0.25f + (Noise.At(new(x * 0.025f, 0, z * 0.025f), 6) - 0.35f) * 14 * out_ * out_;
+        }
+        var b = new MeshBuilder(1);
+        var high = new float[nx + 1, nz + 1];
+        for (int i = 0; i <= nx; i++) for (int j = 0; j <= nz; j++) high[i, j] = High(x0 + i * step, z0 + j * step);
+        Vector3 P(int i, int j) => new(x0 + i * step, high[i, j], z0 + j * step);
+        for (int i = 0; i < nx; i++) for (int j = 0; j < nz; j++)
+        {
+            Vector3 C(int x, int z) => new Vector3(0.155f, 0.14f, 0.105f) * (0.6f + 0.8f * Noise.At(new(x * 0.31f, 0, z * 0.31f), 7));
+            b.Quad(P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), Vector3.UnitY, Material.Paint, C(i, j), C(i + 1, j), C(i + 1, j + 1), C(i, j + 1));
+        }
+        return MeshOf(b.Shapes[Material.Paint], false);
+    }
+
     private static float Distance(Vector3 p, Room r) { var m = r.Bounds.Metres; return Vector3.Distance(p, Vector3.Clamp(p, new(m.X0, r.Floor, m.Z0), new(m.X1, r.Ceiling, m.Z1))); }
 
     /// <summary>
@@ -192,7 +238,7 @@ public sealed unsafe class FacilityRenderer : IDisposable
         var ambient = new Vector3(0.018f, 0.021f, 0.026f);
         if (room is not null && sum > 0) ambient += Geo.Linear(own[0].Color) * (sum / (room.Size + 25) * 0.22f);
         Set("uAmbient", ambient);
-        var near = own.OrderBy(l => Vector3.DistanceSquared(l.At, v.Eye)).Take(MostLamps).ToList();
+        var near = own.OrderBy(l => Vector3.DistanceSquared(l.At, v.Look == Look.Outside ? v.Target : v.Eye)).Take(MostLamps).ToList();
         Span<Vector4> at = stackalloc Vector4[MostLamps], way = stackalloc Vector4[MostLamps];
         Span<Vector3> color = stackalloc Vector3[MostLamps];
         for (int i = 0; i < near.Count; i++) { var l = near[i]; at[i] = new(l.At, l.Range); way[i] = new(l.Facing, l.Circuit == "emergency" ? 0.3f : 1); color[i] = Geo.Linear(l.Color) * Bright(l); }
