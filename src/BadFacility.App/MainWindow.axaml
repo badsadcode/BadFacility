@@ -46,6 +46,8 @@
         <TextBlock Classes="group" Text="Storeys below ground" />
         <ListBox x:Name="DepthList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Storeys" />
         <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="Below the first lie big staircases, open halls, racks and one round hall. Large and deep stations take much longer to plan." />
+        <TextBlock Classes="group" Text="Atrium" />
+        <ListBox x:Name="AtriumList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Atrium" ToolTip.Tip="Instead of the round hall: one that is open through up to four storeys, with balconies and bridges"><ListBoxItem>None</ListBoxItem><ListBoxItem>Sometimes</ListBoxItem><ListBoxItem>Always</ListBoxItem></ListBox>
         <StackPanel x:Name="Sliders" />
         <TextBlock Classes="group" Text="Owner" />
         <Grid ColumnDefinitions="*,90" ColumnSpacing="6">

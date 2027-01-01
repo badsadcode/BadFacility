@@ -38,13 +38,15 @@ public sealed record RoomLock(string Room, int X, int Z, int Width, int Length, 
     /// <summary>The dice say where everything stands, except for these.</summary>
     public MovedThing[] Moved { get; init; } = [];
     public LockState State { get; init; }
+    /// <summary>For an atrium: the storeys it goes through, counted from its floor upwards. A plain round hall and all other rooms have 0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int Storeys { get; init; }
 
     [JsonIgnore] public Rect Bounds => new(X, Z, X + Width, Z + Length);
 
-    public static RoomLock Of(Room r) => new(r.Id, r.Bounds.X0, r.Bounds.Z0, r.Bounds.Width, r.Bounds.Length, r.Dice) { Corners = [.. r.Corners], Moved = [.. r.Moved.Select(m => new MovedThing(m.Key, m.Value.X, m.Value.Z, m.Value.Facing))] };
+    public static RoomLock Of(Room r) => new(r.Id, r.Bounds.X0, r.Bounds.Z0, r.Bounds.Width, r.Bounds.Length, r.Dice) { Corners = [.. r.Corners], Moved = [.. r.Moved.Select(m => new MovedThing(m.Key, m.Value.X, m.Value.Z, m.Value.Facing))], Storeys = r.Atrium ? r.Span : 0 };
 
     /// <summary>Whether a room is still what was locked.</summary>
-    public bool Matches(Room r) => r.Bounds == Bounds && r.Dice == Dice && r.Corners.Order(Sorting).SequenceEqual(Corners.Order(Sorting));
+    public bool Matches(Room r) => r.Bounds == Bounds && r.Dice == Dice && (r.Atrium ? r.Span : 0) == Storeys && r.Corners.Order(Sorting).SequenceEqual(Corners.Order(Sorting));
     private static readonly IComparer<Corner> Sorting = Comparer<Corner>.Create((a, b) => string.CompareOrdinal(a.At, b.At));
 
     /// <summary>Refuses what no planner could build. Such a lock only comes from a file that was edited by hand.</summary>

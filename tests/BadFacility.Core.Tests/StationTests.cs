@@ -41,7 +41,7 @@ public sealed class StationTests
     {
         foreach (var p in Purpose.All)
         {
-            var plan = Planner.Make(For(p.Id, 4));
+            var plan = Planner.Make(For(p.Id, 4) with { Atrium = "none" });
             Assert.Contains(plan.Rooms, r => r.Job == p.Prize.Job && r.Roles.Contains("prize"));
             var hall = Assert.Single(plan.Rooms, r => r.Circular);
             Assert.Equal(p.Round.Job, hall.Job);

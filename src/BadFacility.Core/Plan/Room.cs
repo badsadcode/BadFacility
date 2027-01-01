@@ -82,6 +82,8 @@ public sealed class Room(string id, string job, string department, RoomKind kind
     public bool Reaches(int level) => level <= Level && level > Level - Span;
     /// <summary>A round hall. It has a flat piece of wall in the middle of each side, and only there can it have openings.</summary>
     public bool Circular { get; init; }
+    /// <summary>A round hall with a balcony on every storey but the lowest, bridges, and a machine as high as all of them. See Planner.Atrium.</summary>
+    public bool Atrium { get; init; }
     /// <summary>The radius of a round hall in metres, otherwise 0.</summary>
     public float Radius { get; private set; }
     /// <summary>The shaft that opens into the floor of this room, if there is one.</summary>

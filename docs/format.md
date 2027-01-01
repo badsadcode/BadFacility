@@ -24,12 +24,12 @@ Every setting has a default, so `{ "seed": 7 }` is a recipe. `badfacility help` 
 
 | Key | Contents |
 | --- | --- |
-| `locks` | Rooms that stay. `room` is the id, `x`, `z`, `width` and `length` count squares of 0.5 m from the middle of the lift shaft. `corners`: what is cut off, as a triangle or a `notch`. `dice` decides what stands in the room, and `moved` lists what had to make way for a door |
+| `locks` | Rooms that stay. `room` is the id, `x`, `z`, `width` and `length` count squares of 0.5 m from the middle of the lift shaft. `corners`: what is cut off, as a triangle or a `notch`. `dice` decides what stands in the room, and `moved` lists what had to make way for a door. `storeys` only stands in the lock of an atrium: how many it goes through, from its floor up |
 | `ways` | Doors and corridors that stay because all their `rooms` are locked. A door ends at a room, or at `#0`, `#1` for the corridors of the same entry |
 
 Both have a `state`. `held`: the station is planned around it. `new`: somebody has just locked it, so this station was made without it. `released`: somebody has just
 unlocked it, but this station was made with it. So the file always gives the station that was on the screen. With the next change that moves walls (`seed`, `purpose`, `size`, `depth`,
-`angles`, `loops`) the new ones count and the released ones go. In a file written by hand, leave `state` out.
+`angles`, `loops`, `atrium`) the new ones count and the released ones go. In a file written by hand, leave `state` out.
 
 ## Nodes in the model
 
@@ -61,14 +61,14 @@ Points on the floor plan are `[x, z]`, points in space `[x, y, z]`. Ids are uniq
 | `ground.level` | Outlines to level, with `height` and a `soft` edge |
 | `ground.holes` | Outlines to leave out of the ground. Buildings cover at least `slack` metres more on each side |
 | `ground.clear` | Outlines without rocks and plants |
-| `rooms` | `kind` (room, corridor, vent, shaft, building), `job`, `department`, `floor`, `storeys`, `node`, box from `min` to `max`, `outline` (of a round hall too, with many corners), `roles`, and `sees`: the rooms to draw while standing in this one |
+| `rooms` | `kind` (room, corridor, vent, shaft, building), `job`, `department`, `floor`, `storeys`, `node`, box from `min` to `max`, `outline` (of a round hall too, with many corners), `roles` (an atrium has the role `atrium`), and `sees`: the rooms to draw while standing in this one |
 | `ways` | Everything between two rooms. `between` has `null` for the open. `circuit`: needs that power. `opensByHandFrom`: from this room it opens without. `nodes`: its leaves |
 | `ways` of kind `lift`, `ladder` | They come last. `bottom`, `top`, and `facing`, the direction in which one looks while climbing. Hang the body about 0.5 m in front. A lift has `stops`, the heights of its floors from the top down, and `rooms`, the room at each |
 | `circuits` | `source`, whether it is `on` at first, and what it `feeds` |
 | `controls` | `switch`, `button` and `handle`, with what each `works` |
 | `lamps` | `state`: emergency, on, off or broken. Strength in `candela` |
 | `signs` | What stands above ground because of what lies below |
-| `buildings`, `fixtures` | Outlines and heights, for maps and for cover. The `ring` of a round hall is its balcony, and its outline that of the whole hall |
+| `buildings`, `fixtures` | Outlines and heights, for maps and for cover. The `ring` of a round hall is its balcony, and its outline that of the whole hall. An atrium has one for each storey but the lowest. A `bridge` there is two bridges and the walk around the machine between them, and a `perch` the platform a ladder begins on |
 | `places` | Where props belong, in the words of `badprops slot`. `way` is the direction the prop faces |
 | `walk` | Name of the map, its levels, and the bodies it was made for |
 | `proof` | Every rule with its result |

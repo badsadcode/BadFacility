@@ -33,13 +33,18 @@ public sealed partial class Builder
 
     // ---------------------------------------------------------------- the balcony
 
-    /// <summary>A ring of grating along the wall, with a railing that is open where a ladder comes up.</summary>
+    /// <summary>A ring of grating along the wall, with a railing that is open where a ladder comes up, a bridge begins or a platform hangs.</summary>
     private void Balcony(Fixture f)
     {
         var r = f.Room;
         var (b, solid) = On(r);
         float top = r.Floor + f.Above, low = top - f.Height, share = (r.Radius - Planner.RingWidth) / r.Radius;
-        var ladders = _plan.Climbs.Where(c => !c.Lift && c.From == r && c.To == r).ToList();
+        // The sides with a gap, and half its width.
+        var gaps = new Dictionary<int, float>();
+        foreach (var c in _plan.Climbs) if (!c.Lift && c.From == r && c.To == r && MathF.Abs(c.Top.Y - top) < 0.1f) gaps[c.Facing] = 0.45f;
+        foreach (var o in _plan.Fixtures.Where(o => o.Room == r && o.Above == f.Above))
+            if (o.Kind == "perch") gaps[o.Facing] = Planner.PerchWidth / 2 - 0.03f;
+            else if (o.Kind == "bridge") gaps[o.Facing] = gaps[o.Facing + 2] = Planner.BridgeWidth / 2 * 0.97f;
         Vector2 In(Vector2 p) => r.Middle + (p - r.Middle) * share;
         for (int i = 0; i < r.Edges.Count; i++)
         {
@@ -61,8 +66,9 @@ public sealed partial class Builder
                 b.Beam(back, edge, 0.08f, 0.12f, Material.Metal, _dark);
             }
             Vector3 ra = Geo.Flat(a + (e.From - a) * 0.02f, top), rz = Geo.Flat(z + (e.To - z) * 0.02f, top);
-            if (!ladders.Any(l => Vector2.Dot(e.Inward, Compass.Flat(l.Facing)) < -0.999f)) { Rail(b, solid, ra, rz); continue; }
-            var (middle, half) = ((ra + rz) / 2, Geo.Normal(rz - ra) * 0.45f);
+            // The first piece of each quarter is the flat one.
+            if (i % (Room.Arcs + 1) != 0 || !gaps.TryGetValue(i / (Room.Arcs + 1), out float open)) { Rail(b, solid, ra, rz); continue; }
+            var (middle, half) = ((ra + rz) / 2, Geo.Normal(rz - ra) * open);
             Rail(b, solid, ra, middle - half);
             Rail(b, solid, middle + half, rz);
         }
@@ -100,10 +106,13 @@ public sealed partial class Builder
         }
         var pane = On(f.Id + "_glass", f.Room, () => new Part(f.Id + "_glass", f.Room));
         const int panes = 16;
+        // High glass is made of several rings, and only the lowest one can break.
+        float joint = f.Room.Atrium ? 4.2f : lid;
+        for (float y = joint; y < lid - 1; y += 4) b.Round(o + up * (y - 0.12f), o + up * (y + 0.12f), glass + 0.07f, glass + 0.07f, 32, Material.Metal, _dark, false);
         for (int i = 0; i < panes; i++)
         {
             // Four of them lie on the floor in small pieces.
-            float upTo = gone && i is >= 2 and <= 5 ? sill + rng.Between(0.15f, 0.7f) : lid;
+            float upTo = gone && i is >= 2 and <= 5 ? sill + rng.Between(0.15f, 0.7f) : joint;
             Vector3 P(int k, float y) => o + new Vector3(Geo.Cos(k * 2 * Geo.Pi / panes), 0, Geo.Sin(k * 2 * Geo.Pi / panes)) * glass + up * y;
             Vector3 p = P(i, sill), q = P(i + 1, sill), way = (p + q) / 2 - o - up * sill;
             foreach (int side in new[] { -1, 1 })
@@ -114,6 +123,12 @@ public sealed partial class Builder
             var thick = Geo.Normal(way) * 0.03f;
             Vector3 p1 = P(i, upTo), q1 = P(i + 1, upTo);
             pane.Solid.Block([p - thick, q - thick, q + thick, p + thick], [p1 - thick, q1 - thick, q1 + thick, p1 + thick]);
+            if (joint < lid)
+            {
+                Vector3 j0 = P(i, joint), j1 = P(i + 1, joint), l0 = P(i, lid), l1 = P(i + 1, lid);
+                foreach (int side in new[] { -1, 1 }) { Vector3 d = Geo.Normal(way) * (0.01f * side); pane.Mesh.Quad(j0 + d, j1 + d, l1 + d, l0 + d, way * side, Material.Glass, new(0.45f, 0.8f, 0.65f)); }
+                pane.Solid.Block([j0 - thick, j1 - thick, j1 + thick, j0 + thick], [l0 - thick, l1 - thick, l1 + thick, l0 + thick]);
+            }
             if (!gone || i is < 2 or > 5 || _level > 0) continue;
             for (int k = 0; k < 7; k++)
             {
@@ -123,7 +138,9 @@ public sealed partial class Builder
                 pane.Mesh.Triangle(at - turn, at + turn, at + new Vector3(-turn.Z, 0, turn.X) * 1.3f, up, Material.Glass, new(0.45f, 0.8f, 0.65f));
             }
         }
-        if (!gone) Specimen(b, o + up * (sill + (lid - sill) * 0.5f), glass, rng);
+        // In an atrium there is one for each storey, so everybody gets to see one.
+        if (!gone && !f.Room.Atrium) Specimen(b, o + up * (sill + (lid - sill) * 0.5f), glass, rng);
+        if (!gone && f.Room.Atrium) for (int i = 0; i < f.Room.Span; i++) Specimen(b, o + up * (i == 0 ? 3.4f : i * Planner.Storey + 1.2f), glass, rng);
         var glow = o + up * (sill + 0.06f);
         Glow(f.Id + "_light", f.Room, glow, (g, _) => g.Round(Vector3.Zero, up * 0.05f, glass * 0.8f, glass * 0.8f, 24, Material.Glow, new(0.25f, 1, 0.5f)),
             new(f.Id + "_light", f.Room, glow, up, MainState, "main", "#59FF9C", 160, 9));
@@ -150,7 +167,8 @@ public sealed partial class Builder
     {
         var (b, solid) = On(f.Room);
         Vector3 o = Geo.Flat(f.Foot.Middle, f.Room.Floor), up = Vector3.UnitY, d = Compass.Vector(f.Facing), l = Compass.Vector(f.Facing + 1);
-        float r = f.Foot.Width / 2, floor = f.Room.Floor, body = 0.95f, stand = 1.5f, neck = 8.6f, sides = 24;
+        // A longer one is thicker too, but not as much.
+        float r = f.Foot.Width / 2, floor = f.Room.Floor, body = f.Height > 12 ? 1.25f : 0.95f, stand = 1.5f, neck = f.Height - 3, sides = 24;
         var paint = Geo.Linear(_plan.Recipe.OwnerColor);
         Vector3 white = new(0.55f, 0.56f, 0.53f);
         b.Round(o, o + up * 0.35f, r, r, 32, Material.Concrete, _wallHigh * 0.7f);
@@ -173,8 +191,8 @@ public sealed partial class Builder
         }
         // The body, with a band of the owner's colour, and a nose in four steps.
         b.Round(o + up * stand, o + up * neck, body, body, (int)sides, Material.Paint, white);
-        foreach (float y in new[] { stand + 0.05f, 4.6f, neck - 0.25f }) b.Round(o + up * y, o + up * (y + 0.18f), body + 0.012f, body + 0.012f, (int)sides, Material.Paint, y == 4.6f ? paint : _dark);
-        float[] nose = [body, 0.80f, 0.56f, 0.27f, 0.02f];
+        foreach (float y in new[] { stand + 0.05f, 4.6f, neck - 0.25f }.Concat(Enumerable.Range(1, 3).Select(i => 4.6f + i * Planner.Storey)).Where(y => y < neck)) b.Round(o + up * y, o + up * (y + 0.18f), body + 0.012f, body + 0.012f, (int)sides, Material.Paint, y == stand + 0.05f || y == neck - 0.25f ? _dark : paint);
+        float[] nose = [body, 0.84f * body, 0.59f * body, 0.28f * body, 0.02f];
         for (int i = 0; i < 4; i++) b.Round(o + up * (neck + i * (f.Height - neck) / 4), o + up * (neck + (i + 1) * (f.Height - neck) / 4), nose[i], nose[i + 1], (int)sides, Material.Paint, paint, false);
         // The tower stands beside it, inside the circle.
         Vector3 foot = o + d * (r - 0.75f) + up * 0.35f;
@@ -182,7 +200,7 @@ public sealed partial class Builder
         float high = neck - 0.6f;
         solid.Box(Vector3.Min(foot - (d + l) * half, foot + (d + l) * half), Vector3.Max(foot - (d + l) * half, foot + (d + l) * half) + up * high);
         foreach (int s in new[] { -1, 1 }) foreach (int q in new[] { -1, 1 }) b.Beam(foot + l * (s * half) + d * (q * half), foot + l * (s * half) + d * (q * half) + up * high, 0.09f, 0.09f, Material.Paint, _warning * 0.8f, d);
-        int bays = 6;
+        int bays = (int)MathF.Round(high / 1.33f);
         for (int i = 0; i < bays && _level < 2; i++) for (int way = 0; way < 4; way++)
         {
             Vector3 n = Compass.Vector(way) * half, t = Compass.Vector(way + 1) * half, y0 = up * (i * high / bays), y1 = up * ((i + 1) * high / bays);
@@ -190,7 +208,7 @@ public sealed partial class Builder
             if (_level == 0) b.Beam(foot + n - t + (i % 2 == 0 ? y0 : y1), foot + n + t + (i % 2 == 0 ? y1 : y0), 0.04f, 0.04f, Material.Paint, _warning * 0.8f, ends: false);
         }
         // Hoses from the tower into its side.
-        foreach (float y in new[] { 3.2f, 5.9f, 7.6f }) b.Pipe([foot - d * half + up * (y + 0.3f), foot - d * (half + 0.25f) + up * y, o + d * body + up * y], 0.07f, Material.Metal, _style["cable"], 7);
+        foreach (float y in new[] { neck * 0.37f, neck * 0.69f, neck * 0.88f }) b.Pipe([foot - d * half + up * (y + 0.3f), foot - d * (half + 0.25f) + up * y, o + d * body + up * y], 0.07f, Material.Metal, _style["cable"], 7);
         var lamp = foot + up * (high + 0.15f);
         Glow(f.Id + "_light", f.Room, lamp, (g, _) => g.Round(-up * 0.12f, up * 0.12f, 0.12f, 0.12f, 10, Material.Glow, new(1, 0.16f, 0.08f)), new(f.Id + "_light", f.Room, lamp, up, MainState, "main", "#FF4020", 60, 9));
     }
@@ -231,26 +249,29 @@ public sealed partial class Builder
     {
         var (b, solid) = On(f.Room);
         Vector3 o = Geo.Flat(f.Foot.Middle, f.Room.Floor), up = Vector3.UnitY;
-        float r = f.Foot.Width / 2, vessel = r * 0.66f, floor = f.Room.Floor;
+        // Everything from the middle of the vessel up moves with its height.
+        float r = f.Foot.Width / 2, vessel = r * 0.66f, floor = f.Room.Floor, more = f.Height - 9.4f;
         var paint = Geo.Linear(_plan.Recipe.OwnerColor);
         b.Round(o, o + up * 2.4f, r, r * 0.94f, 32, Material.Concrete, _wallHigh * 0.85f); // the shield
         b.Round(o + up * 1.7f, o + up * 2.0f, r * 0.965f, r * 0.955f, 32, Material.Paint, _warning);
-        b.Round(o + up * 2.4f, o + up * 6.1f, vessel, vessel, 32, Material.Metal, _steel);
-        b.Round(o + up * 6.1f, o + up * 6.9f, vessel, vessel * 0.78f, 32, Material.Metal, _steel, false);
-        b.Round(o + up * 6.9f, o + up * 7.4f, vessel * 0.78f, vessel * 0.42f, 32, Material.Metal, _steel);
-        b.Round(o + up * 5.7f, o + up * 6.1f, vessel + 0.16f, vessel + 0.16f, 32, Material.Metal, _dark);
+        b.Round(o + up * 2.4f, o + up * (6.1f + more), vessel, vessel, 32, Material.Metal, _steel);
+        b.Round(o + up * (6.1f + more), o + up * (6.9f + more), vessel, vessel * 0.78f, 32, Material.Metal, _steel, false);
+        b.Round(o + up * (6.9f + more), o + up * (7.4f + more), vessel * 0.78f, vessel * 0.42f, 32, Material.Metal, _steel);
+        b.Round(o + up * (5.7f + more), o + up * (6.1f + more), vessel + 0.16f, vessel + 0.16f, 32, Material.Metal, _dark);
         b.Round(o + up * 4.0f, o + up * 4.5f, vessel + 0.015f, vessel + 0.015f, 32, Material.Paint, paint);
+        // A tall vessel is made of rings, welded and bolted.
+        for (float y = Planner.Storey; y < 5 + more; y += Planner.Storey / 2) b.Round(o + up * (y + 0.9f), o + up * (y + 1.15f), vessel + 0.08f, vessel + 0.08f, 32, Material.Metal, _dark);
         Drum(solid, o, r * 0.97f, floor, floor + 2.4f);
-        Drum(solid, o, vessel, floor + 2.4f, floor + 7.2f);
-        Drum(solid, o, vessel * 0.42f, floor + 7.2f, floor + f.Height);
+        Drum(solid, o, vessel, floor + 2.4f, floor + 7.2f + more);
+        Drum(solid, o, vessel * 0.42f, floor + 7.2f + more, floor + f.Height);
         Circle(b, o, r + 0.35f);
         // Bolts around the flange, and the drives.
-        if (_level == 0) for (int i = 0; i < 28; i++) { float a = i * Geo.Pi / 14; var p = o + new Vector3(Geo.Cos(a), 0, Geo.Sin(a)) * (vessel + 0.07f); b.Round(p + up * 5.62f, p + up * 6.2f, 0.05f, 0.05f, 6, Material.Metal, _dark); }
+        if (_level == 0) for (int i = 0; i < 28; i++) { float a = i * Geo.Pi / 14; var p = o + new Vector3(Geo.Cos(a), 0, Geo.Sin(a)) * (vessel + 0.07f); b.Round(p + up * (5.62f + more), p + up * (6.2f + more), 0.05f, 0.05f, 6, Material.Metal, _dark); }
         for (int i = -1; i <= 1; i++) for (int k = -1; k <= 1; k++)
         {
             if (_level == 2 && i * k != 0) continue;
             var p = o + new Vector3(i * 0.42f, 0, k * 0.42f);
-            b.Round(p + up * 7.2f, p + up * (f.Height - 0.25f), 0.11f, 0.11f, 9, Material.Metal, _steel);
+            b.Round(p + up * (7.2f + more), p + up * (f.Height - 0.25f), 0.11f, 0.11f, 9, Material.Metal, _steel);
             b.Round(p + up * (f.Height - 0.25f), p + up * f.Height, 0.16f, 0.16f, 9, Material.Paint, paint);
         }
         // Four thick pipes to the wall, below the balcony and over people's heads.
@@ -262,8 +283,8 @@ public sealed partial class Builder
             if (_level < 2) foreach (float far in new[] { vessel + 0.1f, (vessel + f.Room.Radius) / 2, f.Room.Radius - 0.3f }) b.Round(o + way * far + up * 5.0f, o + way * (far + 0.14f) + up * 5.0f, 0.42f, 0.42f, 14, Material.Metal, _dark);
         }
         // It still shines a little through the gap under the flange.
-        var at = o + up * 5.45f;
-        Glow(f.Id + "_light", f.Room, at, (g, _) => g.Round(-up * 0.05f, up * 0.05f, vessel + 0.03f, vessel + 0.03f, 28, Material.Glow, new(0.25f, 0.65f, 1)), new(f.Id + "_light", f.Room, o + up * 7.8f, up, MainState, "main", "#4FB4FF", 150, 10));
+        var at = o + up * (5.45f + more);
+        Glow(f.Id + "_light", f.Room, at, (g, _) => g.Round(-up * 0.05f, up * 0.05f, vessel + 0.03f, vessel + 0.03f, 28, Material.Glow, new(0.25f, 0.65f, 1)), new(f.Id + "_light", f.Room, o + up * (7.8f + more), up, MainState, "main", "#4FB4FF", 150, 10));
     }
 
     // ---------------------------------------------------------------- smaller machines

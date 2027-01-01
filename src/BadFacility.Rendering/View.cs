@@ -92,7 +92,7 @@ public sealed record View(int Width, int Height, Vector3 Eye, Vector3 Target)
             if (hall)
             {
                 // Machines are higher than the balcony, but nobody can get up there, or down again.
-                if (eye.Y - 1.68f > room.Floor + Planner.Storey + 0.1f) continue;
+                if (eye.Y - 1.68f > room.Floor + (room.Span - 1) * Planner.Storey + 0.1f) continue;
                 var m = room.Bounds.Metres;
                 var over = new Vector3((m.X0 + m.X1) / 2 - eye.X, 0, (m.Z0 + m.Z1) / 2 - eye.Z);
                 if (over.Length() < 3) continue;

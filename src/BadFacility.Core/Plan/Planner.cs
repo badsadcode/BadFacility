@@ -9,7 +9,7 @@ namespace BadFacility.Core;
 /// </summary>
 public sealed partial class Planner
 {
-    private const int MostLayouts = 1500, MostLower = 250;
+    private const int MostLayouts = 1500, MostLower = 96;
     /// <summary>For all lower storeys together. Stations without locks need a tenth of it; locked rooms can make a station impossible, and that should not take minutes.</summary>
     private const int MostLowerInAll = 8000;
     private const int MostWings = 64;
@@ -250,7 +250,13 @@ public sealed partial class Planner
     private Room NewRoom(string job, string? id = null)
     {
         id ??= Named(job, _level);
-        if (job == _purpose.Round.Job) return new(id, job, _purpose.Round.Department, RoomKind.Room, FloorOf(_level), RoundHeight) { Level = _level, Span = 2, Circular = true, Roles = { "landmark" } };
+        if (job == _purpose.Round.Job)
+        {
+            int storeys = _locks.TryGetValue(id, out var held) ? held.Storeys : 0, span = Math.Max(2, storeys);
+            var hall = new Room(id, job, _purpose.Round.Department, RoomKind.Room, FloorOf(_level), (span - 1) * Storey + TopHeight) { Level = _level, Span = span, Circular = true, Atrium = storeys > 0, Roles = { "landmark" } };
+            if (hall.Atrium) hall.Roles.Add("atrium");
+            return hall;
+        }
         if (!Bones.TryGetValue(job, out var bone))
         {
             var wish = _purpose.Extras.Concat(_purpose.Sides).Concat([_purpose.Prize, _purpose.Hall, _purpose.Racks]).First(w => w.Job == job);
@@ -354,6 +360,7 @@ public sealed partial class Planner
         // Its corners stay taken: a door in rock that thin would lead nowhere good.
         for (int up = 1; up < room.Span; up++) Take(room, _level - up);
         room.MakeRound();
+        Machine(room);
     }
 
     /// <summary>How many squares to each side of its middle an opening of this width covers.</summary>
@@ -376,8 +383,8 @@ public sealed partial class Planner
         }
         foreach (var w in _plan.WaysOf(room))
         {
-            // The doors of a lift on other storeys lie above or below each other.
-            if ((w.Into(room) + 2 & 3) != way || room.Kind == RoomKind.Shaft && w.Level != _level) continue;
+            // The doors of a lift or of a round hall on other storeys lie above or below each other.
+            if ((w.Into(room) + 2 & 3) != way || (room.Kind == RoomKind.Shaft || room.Circular) && w.Level != _level) continue;
             var face = w.Face(room);
             if (MathF.Abs((way % 2 == 0 ? face.X : face.Y) - plane) > 0.1f && room.Kind != RoomKind.Corridor) continue;
             float far = MathF.Abs((way % 2 == 0 ? face.Y : face.X) - square * Compass.Square), other = Dimensions(w.Kind, w.Width < 2).Pocket;

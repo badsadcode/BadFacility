@@ -66,14 +66,15 @@ public sealed partial class Planner
     /// Builds something, and takes it away again if there is no space for it or if one could shoot too far through it. Otherwise one unlucky wing
     /// would cost the whole station. Whatever is built may only add rooms and ways, and rooms at the end of the pool.
     /// </summary>
-    private bool Trial(List<Room> pool, Action build)
+    /// <param name="through">Asks only about lines through this hall, whose machine already stands in the way.</param>
+    private bool Trial(List<Room> pool, Action build, Room? through = null)
     {
         int before = pool.Count, rooms = _plan.Rooms.Count, ways = _plan.Ways.Count;
         var counted = (_corridors, _doors, _vents);
         try
         {
             build();
-            if (!Sight.TooLong(_plan, _level, rooms, PlanProof.LongestSight)) return true;
+            if (!(through is null ? Sight.TooLong(_plan, _level, rooms, PlanProof.LongestSight) : Sight.TooLongThrough(_plan, _level, through, PlanProof.LongestSight))) return true;
         }
         catch (Stuck) { }
         foreach (var r in _plan.Rooms.Skip(rooms)) _taken[_level].ExceptWith(r.Cells.Keys);

@@ -5,7 +5,7 @@ namespace BadFacility.Core;
 /// <summary>
 /// The storeys below the first one. Each is reached by a big staircase with its own hall, and has a ladder somewhere else that leads back
 /// up, so that whoever holds the stairs does not hold everybody below. Down here are the big spaces: open halls, halls full of racks,
-/// and one round hall that is two storeys high.
+/// and one round hall that is two storeys high, or more if it is an atrium.
 /// </summary>
 public sealed partial class Planner
 {
@@ -13,7 +13,8 @@ public sealed partial class Planner
     public const float Storey = 8;
     /// <summary>The balcony around a round hall lies on the storey above.</summary>
     public const float RingWidth = 2.3f;
-    private const float RoundHeight = Storey + 5.6f;
+    /// <summary>From the uppermost balcony of a round hall to its ceiling.</summary>
+    private const float TopHeight = 5.6f;
     private enum Big { Open, Racks, Round }
     /// <summary>The lowest storey the lift reaches, and the one with the round hall, or 0.</summary>
     private int _liftTo = 1, _roundOn;
@@ -61,7 +62,7 @@ public sealed partial class Planner
         if (_rng.Chance(_recipe.Loops)) { var (a, b) = (_rng.Pick(rooms), _rng.Pick(rooms)); if (a != b && a.Kind == RoomKind.Room && b.Kind == RoomKind.Room) Corridor(a, b); }
 
         LadderUp(level, stairs, rooms, from);
-        if (new[] { first, second }.FirstOrDefault(r => r.Circular) is { } round) Ring(round, from);
+        if (new[] { first, second }.FirstOrDefault(r => r.Circular) is { } round) { if (round.Atrium) Balconies(round); else Ring(round, from); }
         _level = level;
         JoinLocked(rooms);
         _lowest = [.. rooms.Where(r => r.Kind == RoomKind.Room)];
@@ -91,19 +92,20 @@ public sealed partial class Planner
         return room;
     }
 
-    /// <summary>A round hall that takes its place on two storeys, with the machine of this purpose in its middle.</summary>
-    private Room RoundHall(Room parent)
+    /// <summary>A round hall that takes its place on two storeys or more. Its machine comes along with it, see Settle.</summary>
+    private Room RoundHall(Room parent) => Attach(parent, NewRoom(_purpose.Round.Job), (33, 39), (1, 1), WayKind.Door, also: (r, _) => Free(r.Grow(1), _level - 1));
+
+    private void Machine(Room hall)
     {
-        int level = _level;
-        var room = Attach(parent, NewRoom(_purpose.Round.Job), (33, 39), (1, 1), WayKind.Door, also: (r, _) => Free(r.Grow(1), level - 1));
         float height = _purpose.Machine switch { "tank" => 6.4f, "missile" => 11.6f, "cistern" => 7.2f, _ => 9.4f };
-        _plan.Fixtures.Add(new($"{room.Id}_{_purpose.Machine}", _purpose.Machine, room, Area.Around(room.Middle, _purpose.MachineWidth, _purpose.MachineWidth), height, Rng.For(room.Dice, "machine").Whole(0, 3)));
-        return room;
+        // In an atrium it ends above the heads of those on the uppermost balcony, and nobody can step onto it from there.
+        if (hall.Atrium) height = (hall.Span - 1) * Storey + (_purpose.Machine == "missile" ? 3.6f : 3.2f);
+        _plan.Fixtures.Add(new($"{hall.Id}_{_purpose.Machine}", _purpose.Machine, hall, Area.Around(hall.Middle, _purpose.MachineWidth, _purpose.MachineWidth), height, Rng.For(hall.Dice, "machine").Whole(0, 3)));
     }
 
     /// <summary>A corridor to one of the nearest three rooms, because a long one seldom finds a way through.</summary>
     private bool JoinTo(Room room, IEnumerable<Room> others, int longest = 90) =>
-        others.OrderBy(o => Vector2.Distance(o.Middle, room.Middle)).Take(3).ToList().Any(other => Corridor(room, other, longest));
+        others.OrderBy(o => Vector2.Distance(o.Middle, room.Middle)).Take(3).ToList().Any(other => Trial([], () => { if (!Corridor(room, other, longest)) throw new Stuck("a corridor"); }));
 
     /// <summary>How far the straight inner edge of the balcony is from the middle of a round hall, on the four sides where the wall is flat too.</summary>
     public static float RingEdge(Room r) => r.Bounds.Metres.Width / 2 * (r.Radius - RingWidth) / r.Radius;
@@ -139,6 +141,8 @@ public sealed partial class Planner
         int across = _rng.Pick(new[] { 17, 19, 21, 23 });
         var candidates = from.ToList();
         _rng.Shuffle(candidates);
+        // The atrium does not come closer, so the stairs to its floor begin near it.
+        if (level == _roundOn && _locks.TryGetValue(Named(_purpose.Round.Job, level), out var goal) && goal.Storeys > 0) candidates = [.. candidates.OrderBy(c => Vector2.Distance(c.Middle, goal.Bounds.Metres.Middle))];
         // Where none of them has space beside it, a corridor leads to a place that has.
         IEnumerable<Room> Parents()
         {
@@ -155,8 +159,8 @@ public sealed partial class Planner
         foreach (var parent in Parents())
         {
             var hall = new Room(Named("stairwell", level), "stairwell", "entrance", RoomKind.Room, FloorOf(level), Storey + 4) { Level = level, Span = 2 };
-            try { Attach(parent, hall, (30, 30), (across, across), WayKind.Open, middle: true, also: (r, _) => Free(r.Grow(1), level)); }
-            catch (Stuck) { continue; }
+            // Asked at once, because this is the storey above: whoever plans the lower one anew would find the same rooms in line again.
+            if (!Trial([], () => Attach(parent, hall, (30, 30), (across, across), WayKind.Open, middle: true, also: (r, _) => Free(r.Grow(1), level)))) continue;
             var way = _plan.WaysOf(hall).First();
             // S runs away from the entrance, C from the wall of the lower flight to that of the upper one.
             int ahead = way.Into(hall), side = ahead + (_rng.Chance(0.5f) ? 1 : 3) & 3;

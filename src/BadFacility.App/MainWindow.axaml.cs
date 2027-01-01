@@ -54,6 +54,7 @@ public sealed partial class MainWindow : Window
         SeedBox.ValueChanged += (_, e) => { if (!_updating && e.NewValue is { } v) Later(() => _session.Edit("seed", r => r with { Seed = (ulong)v })); };
         DepthList.ItemsSource = Enumerable.Range(1, Recipe.MostDepth).ToList();
         SizeList.SelectionChanged += (_, _) => { if (!_updating && SizeList.SelectedIndex >= 0) _session.Edit("size", r => r with { Size = Recipe.Sizes[SizeList.SelectedIndex] }); };
+        AtriumList.SelectionChanged += (_, _) => { if (!_updating && AtriumList.SelectedIndex >= 0) _session.Edit("atrium", r => r with { Atrium = Recipe.Atriums[AtriumList.SelectedIndex] }); };
         DepthList.SelectionChanged += (_, _) => { if (!_updating && DepthList.SelectedIndex >= 0) _session.Edit("depth", r => r with { Depth = DepthList.SelectedIndex + 1 }); };
         PurposeBox.ItemsSource = Purpose.All.Select(p => PlanDrawing.Words(p.Id)).ToList();
         StyleBox.ItemsSource = Core.Style.All.Select(PlanDrawing.Words).ToList();
@@ -171,6 +172,9 @@ public sealed partial class MainWindow : Window
         if (NameBox.Text != r.Name) NameBox.Text = r.Name;
         SeedBox.Value = r.Seed;
         SizeList.SelectedIndex = Array.IndexOf(Recipe.Sizes, r.Size);
+        AtriumList.SelectedIndex = Array.IndexOf(Recipe.Atriums, r.Atrium);
+        // It needs two storeys.
+        AtriumList.IsEnabled = r.Depth > 1;
         DepthList.SelectedIndex = r.Depth - 1;
         PurposeBox.SelectedIndex = Array.FindIndex(Purpose.All, p => p.Id == r.Purpose);
         PurposeText.Text = Purpose.Get(r.Purpose).About + ".";

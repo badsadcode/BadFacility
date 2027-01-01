@@ -6,7 +6,7 @@ namespace BadFacility.Core.Tests;
 /// <summary>Rooms that somebody locked have to stay, and a recipe has to give the station that was on the screen. The long run is "badfacility survey 1 100 --lock 3".</summary>
 public sealed class LockTests
 {
-    private static readonly Recipe Start = new() { Seed = 3 };
+    private static readonly Recipe Start = new() { Seed = 3, Atrium = "none" };
     private static readonly Plan Before = Planner.Make(Start);
 
     private static Recipe Locking(params string[] ids) => ids.Aggregate(Start, (r, id) => r.Lock(Before, id));
@@ -27,6 +27,17 @@ public sealed class LockTests
             Assert.Equal(old.Dice, now.Dice);
         }
         Assert.NotEqual(Before.Room("store").Bounds, f.Plan.Room("store").Bounds);
+    }
+
+    /// <summary>In this one, beds stood on both sides of the narrow leg of an L, with the only way to five rooms between them.</summary>
+    [Fact]
+    public void Furniture_never_walls_off_the_leg_of_an_L()
+    {
+        var start = new Recipe { Seed = 124, Purpose = "shelter", Size = "large" };
+        var before = Planner.Make(start);
+        var locked = new[] { "mess_hall", "kitchen", "school_room_2" }.Aggregate(start, (r, id) => r.Lock(before, id));
+        var f = Facility.Generate(Shuffled(locked, 1000124));
+        Assert.True(f.Passed, string.Join("; ", f.Checks.Where(c => !c.Passed).Select(c => c.Detail)));
     }
 
     /// <summary>All doors keep clear of them, so nothing can push them away.</summary>

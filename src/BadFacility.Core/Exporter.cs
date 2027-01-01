@@ -18,7 +18,7 @@ public static class Exporter
     /// <summary>
     /// When this version of the tool was made. The manifest wants a date, and the time of the export would change the file each time.
     /// </summary>
-    private const string Made = "2026-12-31T00:00:00Z";
+    private const string Made = "2027-01-01T00:00:00Z";
     private static readonly int[] TextureSizes = [512, 256, 128];
     private static readonly JsonSerializerOptions Tidy = new() { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

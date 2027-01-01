@@ -242,8 +242,9 @@ public sealed partial class Builder
         var b = On(r).Mesh;
         bool hall = r.Height > 6;
         // In high rooms they hang on chains; over a staircase, higher than anybody on its balcony.
-        float top = r.Ceiling, y = !hall ? top - 0.1f : r.Job == "stairwell" ? top - 1 : MathF.Min(r.Floor + 7.4f, top - 0.8f);
-        var spots = LampSpots(r, hall ? shape.Spacing * 1.5f : shape.Spacing);
+        float usual = !hall ? r.Ceiling - 0.1f : r.Job == "stairwell" ? r.Ceiling - 1 : MathF.Min(r.Floor + 7.4f, r.Ceiling - 0.8f);
+        // Where each hangs, and what it hangs from.
+        List<(Vector2 At, float Y, float From)> spots = r.Atrium ? AtriumLamps(r) : [.. LampSpots(r, hall ? shape.Spacing * 1.5f : shape.Spacing).Select(s => (s, usual, r.Ceiling))];
         bool alongX = r.Bounds.Width >= r.Bounds.Length;
         for (int i = 0; i < spots.Count; i++)
         {
@@ -251,7 +252,8 @@ public sealed partial class Builder
             // At least one lamp in each room still works.
             bool broken = rng.Chance(_plan.Recipe.Wear * 0.65f) && i > 0;
             float drop = broken && rng.Chance(0.6f) ? rng.Between(0.3f, 0.7f) : 0;
-            Vector3 at = Geo.Flat(spots[i], y), way = (alongX ? Vector3.UnitX : Vector3.UnitZ) * (shape.Length / 2), low = at + way - Vector3.UnitY * drop;
+            var (spot, y, top) = spots[i];
+            Vector3 at = Geo.Flat(spot, y), way = (alongX ? Vector3.UnitX : Vector3.UnitZ) * (shape.Length / 2), low = at + way - Vector3.UnitY * drop;
             b.Beam(at - way, low, 0.24f, 0.08f, Material.Metal, _dark, Vector3.UnitY);
             if (hall) foreach (int s in new[] { -1, 1 }) b.Beam((s < 0 ? at - way * 0.8f : Vector3.Lerp(at, low, 0.8f)) + Vector3.UnitY * 0.03f, (at + way * (0.8f * s)) with { Y = top }, 0.025f, 0.025f, Material.Metal, _dark, ends: false);
             else if (drop > 0 && _level == 0) b.Beam(low, at + way * 1.05f + Vector3.UnitY * 0.1f, 0.02f, 0.02f, Material.Paint, _style["cable"], ends: false);
@@ -271,7 +273,7 @@ public sealed partial class Builder
         int count = 0;
         foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open or WayKind.Landing or WayKind.Entrance))
         {
-            if (count == 2) break;
+            if (count == Math.Max(2, r.Atrium ? r.Span + 1 : 0)) break;
             if (r.Edges.Select(e => (Edge: e, Hole: HolesIn(r, e).FirstOrDefault(h => h.Way == w))).FirstOrDefault(x => x.Hole is not null) is not { Hole: not null } found) continue;
             var (e, hole) = found;
             foreach (float s in new[] { hole.To + 0.32f, hole.From - 0.32f })
@@ -288,6 +290,20 @@ public sealed partial class Builder
                 break;
             }
         }
+    }
+
+    /// <summary>In an atrium a ring of lamps hangs under every balcony, and one under the ceiling.</summary>
+    private static List<(Vector2 At, float Y, float From)> AtriumLamps(Room r)
+    {
+        const int many = 8;
+        var spots = new List<(Vector2, float, float)>();
+        for (int up = 1; up <= r.Span; up++)
+            for (int i = 0; i < many; i++)
+            {
+                float turn = (i + 0.5f) * 2 * Geo.Pi / many, far = up == r.Span ? r.Radius * 0.62f : r.Radius - Planner.RingWidth / 2, from = up == r.Span ? r.Ceiling : r.Floor + up * Planner.Storey - 0.2f;
+                spots.Add((r.Middle + new Vector2(Geo.Cos(turn), Geo.Sin(turn)) * far, from - (up == r.Span ? 0.8f : 0.45f), from));
+            }
+        return spots;
     }
 
     /// <summary>Lamps hang in rows in plain rooms, and along the middle of corridors.</summary>

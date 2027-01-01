@@ -82,7 +82,7 @@ internal sealed class Furnisher
             var ways = _ways[r] = [.. plan.WaysOf(r).Where(w => w.Walkable).Select(w => Area.Before(w.Face(r), w.Into(r), w.Width + 0.6f, r.Kind == RoomKind.Corridor ? 1.4f : 2.4f))];
             ways.AddRange(plan.Controls.Where(c => r.Holds(new Vector2(c.At.X, c.At.Z) + Compass.Flat(c.Facing) * 0.4f)).Select(c => Area.Before(new Vector2(c.At.X, c.At.Z) - Compass.Flat(c.Facing) * 0.1f, c.Facing, 0.9f, 1)));
             foreach (var c in plan.Climbs.Where(c => !c.Lift && c.From == r)) ways.Add(Area.Before(new Vector2(c.Bottom.X, c.Bottom.Z), c.Facing + 2 & 3, 1.6f, 1.6f));
-            _built[r] = [.. plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "ring") && (f.Kind != "slab" || f.Above < 5)).Select(f => f.Foot.Grow(f.Kind switch { "generator" => 1.2f, "rack" or "pillar" or "turbine" => 1.0f, _ => f.Machine ? 1.0f : 0.3f }))];
+            _built[r] = [.. plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "ring" or "bridge" or "perch") && (f.Kind != "slab" || f.Above < 5)).Select(f => f.Foot.Grow(f.Kind switch { "generator" => 1.2f, "rack" or "pillar" or "turbine" => 1.0f, _ => f.Machine ? 1.0f : 0.3f }))];
         }
         Desk();
         // The floor around the hole of a ladder is small enough without furniture.
@@ -122,7 +122,8 @@ internal sealed class Furnisher
         foreach (var w in wished.OrderBy(w => Stays(w) ? 0 : 1))
         {
             var spot = Stays(w) ? (w.Foot, w.Facing) : Find(w.Thing, ways);
-            if (spot is not { } s || w.Thing.Closes && !StaysOpen(r, s.Foot)) continue;
+            // The leg of an L can be so narrow that two beds wall it off.
+            if (spot is not { } s || (w.Thing.Closes || r.Corners.Any(c => c.Notch)) && !StaysOpen(r, s.Foot)) continue;
             if (!Stays(w)) r.Moved[w.Thing.Name] = Mark(s);
             w.Thing.Make(s.Foot, s.Facing);
             full.Add(w.Thing.Takes(s.Foot, s.Facing));
@@ -193,11 +194,11 @@ internal sealed class Furnisher
         }
     }
 
-    /// <summary>Whether one still gets from every opening of a room to every other with one more thing in it. Two cells in a corner can close a door off.</summary>
+    /// <summary>Whether one still gets from every opening of a room to every other with one more thing in it. Two cells in a corner can close a door off, and two beds the leg of an L.</summary>
     private bool StaysOpen(Room r, Area more)
     {
         const float body = 0.5f;
-        var things = _plan.Fixtures.Where(f => f.Room == r && f.Above == 0).Select(f => f.Foot).Append(more).Select(a => a.Grow(body)).ToList();
+        var things = _plan.Fixtures.Where(f => f.Room == r && f.Above == 0).Select(f => f.Foot).Concat(_plan.Places.Where(p => p.Room == r && p.Mount == "floor").Select(p => p.Foot)).Append(more).Select(a => a.Grow(body)).ToList();
         bool Free((int X, int Z) c)
         {
             Vector2 p = new(c.X * Compass.Square, c.Z * Compass.Square);

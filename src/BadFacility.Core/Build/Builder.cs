@@ -175,12 +175,15 @@ public sealed partial class Builder
             ss = Lines(0, e.Length, fine, holes.SelectMany(h => new[] { h.From, h.To }).Concat(corners));
             float dado = r.Floor + wall.Dado, line = dado + wall.Stripe;
             var bands = bare || vent ? new List<float>() : [dado, line];
+            // Along each balcony of an atrium the wall looks as it does along a floor.
+            if (r.Atrium) for (int i = 1; i < r.Span; i++) bands.AddRange([r.Floor + i * Planner.Storey - 0.2f, dado + i * Planner.Storey, line + i * Planner.Storey]);
             if (_level == 0) bands.AddRange([bottom + 0.4f, r.Ceiling - 0.45f]);
             ys = Lines(bottom, r.Ceiling, _level == 0 ? 1.5f : 1000, holes.SelectMany(h => new[] { h.Bottom, h.Top }).Concat(bands));
             for (int i = 1; i < ss.Count; i++) for (int j = 1; j < ys.Count; j++)
             {
                 float s = (ss[i - 1] + ss[i]) / 2, y = (ys[j - 1] + ys[j]) / 2;
                 if (Open(s, y)) continue;
+                if (r.Atrium && y > r.Floor + Planner.Storey - 0.2f) y -= (int)((y + 0.2f - r.Floor) / Planner.Storey) * Planner.Storey;
                 var (material, color) = vent ? (Material.Metal, _steel) : bare ? (Material.Concrete, _wallHigh * 0.8f)
                     : r.Kind == RoomKind.Building && y > line ? (Material.Shell, _style["shell"]) : y < dado ? (Material.Panel, _wallLow) : y < line ? (Material.Paint, stripe) : (Material.Concrete, _wallHigh);
                 Vector3 p0 = Point(ss[i - 1], ys[j - 1]), p1 = Point(ss[i], ys[j - 1]), p2 = Point(ss[i], ys[j]), p3 = Point(ss[i - 1], ys[j]);
@@ -256,7 +259,7 @@ public sealed partial class Builder
         if (holes.Any(h => at + half > h.From - 0.12f && at - half < h.To + 0.12f)) return false;
         Vector2 p = e.From + e.Along * at;
         var box = new Area(MathF.Min(p.X, p.X + e.Inward.X * 0.2f) - half, MathF.Min(p.Y, p.Y + e.Inward.Y * 0.2f) - half, MathF.Max(p.X, p.X + e.Inward.X * 0.2f) + half, MathF.Max(p.Y, p.Y + e.Inward.Y * 0.2f) + half);
-        if (_plan.Places.Any(q => q.Room == r && q.Foot.Touches(box)) || _plan.Fixtures.Any(f => f.Room == r && f.Kind is not ("deck" or "slab" or "ring") && f.Foot.Touches(box))) return false;
+        if (_plan.Places.Any(q => q.Room == r && q.Foot.Touches(box)) || _plan.Fixtures.Any(f => f.Room == r && f.Kind is not ("deck" or "slab" or "ring" or "bridge" or "perch") && f.Foot.Touches(box))) return false;
         return !_keepWall.Any(k => Vector2.Distance(new(k.At.X, k.At.Z), p) < k.Half + half + 0.08f && k.At.Y > r.Floor && k.At.Y < r.Ceiling);
     }
 

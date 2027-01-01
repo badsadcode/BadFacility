@@ -75,6 +75,7 @@ A **recipe** is a small file. Everything has a default, so `badfacility make --s
 | `parts` | `underground`, `surface`, `both` | What is built. The plan is always made for both |
 | `size` | `small` (6 to 10 rooms), `medium` (about 12), `large` (15 to 20) | Rooms on each storey of the underground half, without corridors |
 | `share` | 0.15 to 0.9 | Floor area above ground compared with below. This is Tom's "not that much smaller" |
+| `atrium` | `none`, `sometimes`, `always` | Whether the round hall is open through up to four storeys, with balconies and bridges |
 | `depth` | 1 to 6 floors | How many floors lie under each other |
 | `style` | `industrial`, `bunker`, `clean`, and more later | Walls, floors, frames, lamps |
 | `condition` | `working`, `abandoned`, `wrecked`, `burnt`, `overgrown` | Dirt, damage, how many lamps still burn |
@@ -434,7 +435,7 @@ some of step 2 with it.
 Medium and large sizes, a ramp, a lift to every floor, and truly round halls. All departments, two more styles, breakable walls, collapses, keys, the breach into
 BadCaves. 
 
-**Built so far (0.3):**
+**Built so far (0.4):**
 
 - [x] A lift to every floor, in about four of five stations. The rest keep their stairs and ladders for it.
 - [x] Round halls: one per station with two or more storeys, two storeys high, 16.5 to 19.5 m across, with a balcony. A door leads to it from the storey above where a
@@ -444,6 +445,9 @@ BadCaves.
 - [x] Locked rooms (0.3): one keeps the rooms one likes and plans the rest anew. They keep place, shape and contents, and the ways between them stay too.
 - [x] Medium and large sizes (0.3), and up to six storeys. The heart, as large as a small station, is planned first on all storeys. Then each gets wings: a corridor
   with rooms on its sides, and more big halls below.
+- [x] Atriums (0.4): a round hall 19.5 to 22.5 m across and two to four storeys high. Its place is drawn before any room is planned and then treated like a locked room, so
+  every storey is planned around it. Four storeys is the limit: from one balcony through the door of another one never sees farther than the 45 m of section 6.
+- [ ] Open stairs from balcony to balcony, and windows from the rooms beside an atrium.
 - [ ] A ramp, collapses, breakable walls, keys, decontamination, the way into BadCaves.
 
 ### Step 3: the surface base

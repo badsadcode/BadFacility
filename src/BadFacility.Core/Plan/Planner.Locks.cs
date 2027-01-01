@@ -24,7 +24,10 @@ public sealed partial class Planner
     /// <returns>The lowest storey it can reach.</returns>
     private int Reserve(int liftTo)
     {
-        var rooms = _purpose.Lockable(_recipe.Size, _recipe.Depth).Where(r => _locks.ContainsKey(r.Id)).ToList();
+        var rooms = Held();
+        if (!rooms.Any(r => r.Job == _purpose.Round.Job)) { ReserveAtrium(); rooms = Held(); }
+        // An atrium takes more storeys than the plain round hall, and its lock says how many.
+        List<(string Id, string Job, int Level, int Span)> Held() => [.. _purpose.Lockable(_recipe.Size, _recipe.Depth).Where(r => _locks.ContainsKey(r.Id)).Select(r => _locks[r.Id].Storeys > 0 ? r with { Span = _locks[r.Id].Storeys } : r)];
         foreach (var r in rooms)
             for (int level = r.Level - r.Span + 1; level <= Math.Min(r.Level, _taken.Length - 1); level++)
                 for (int x = _locks[r.Id].X; x < _locks[r.Id].Bounds.X1; x++) for (int z = _locks[r.Id].Z; z < _locks[r.Id].Bounds.Z1; z++) _taken[level].Add((x, z));
@@ -34,11 +37,11 @@ public sealed partial class Planner
             if (level < _taken.Length) foreach (var c in kept.Corridors) foreach (var square in new Room("", "", "", c.Kind, 0, c.Height).FillOutline(c.Corners).Cells.Keys) _taken[level].Add(square);
         }
 
-        // The round hall stays on its storey. A storey whose two big halls are both locked has no space for one.
-        if (rooms.FirstOrDefault(r => r.Span == 2) is { Id: not null } round) _roundOn = round.Level;
+        // The round hall stays on its storey.
+        if (rooms.FirstOrDefault(r => r.Job == _purpose.Round.Job) is { Id: not null } round) _roundOn = round.Level;
         else if (_roundOn > 0)
         {
-            var free = Enumerable.Range(2, _recipe.Depth - 1).Where(l => !new[] { _purpose.Hall, _purpose.Racks }.All(w => _locks.ContainsKey(Named(w.Job, l)))).ToList();
+            var free = Enumerable.Range(2, _recipe.Depth - 1).Where(HasSpaceForRound).ToList();
             if (!free.Contains(_roundOn)) _roundOn = free.FirstOrDefault();
         }
 
@@ -155,7 +158,14 @@ public sealed partial class Planner
             if (asWished) Open(a, b, way, square, kind, circuit, narrow, wide: wide); else Open(a, b, way, square, WayKind.Door, b == room ? circuit : null);
             return room;
         }
-        foreach (var (a, b) in pairs.Take(5)) if (Corridor(a, b, LongestToLocked, b == room ? circuit : null, sure: true)) return room;
+        foreach (var (a, b) in pairs.Take(room.Circular ? 8 : 5)) if (Lane(a, b)) return room;
         throw new Stuck("a way to the locked " + room.Job);
+
+        bool Lane(Room a, Room b)
+        {
+            bool Dig() => Corridor(a, b, LongestToLocked, b == room ? circuit : null, sure: true);
+            // Such a corridor is often long, and with the width of a round hall behind it one could shoot too far.
+            return room.Circular ? Trial([], () => { if (!Dig()) throw new Stuck("a corridor"); }, room) : Dig();
+        }
     }
 }

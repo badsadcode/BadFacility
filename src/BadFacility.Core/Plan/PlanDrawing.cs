@@ -14,7 +14,7 @@ public sealed record Mark(Vector2[] Points, string? Fill, string? Line = null, f
 /// </summary>
 public sealed class PlanDrawing
 {
-    private const string Ink = "#2B2F35", Paper = "#F6F4EF", Rock = "#C9C2B6", Steel = "#7C858E", Alarm = "#C8641E", Grass = "#C5CBB0";
+    private const string Ink = "#2B2F35", Paper = "#F6F4EF", Rock = "#C9C2B6", Steel = "#7C858E", Alarm = "#C8641E", Grass = "#C5CBB0", Hole = "#ABA9A4";
 
     public List<Mark> Marks { get; } = [];
     public Area Bounds { get; }
@@ -78,9 +78,22 @@ public sealed class PlanDrawing
             if (!(level < r.Level && r.Job == "ladder_shaft")) Marks.Add(new(Outline(r, shift), Ink, Ink, 0.7f));
             Marks.Add(new(Outline(r, shift), fill, r.Job == "ladder_shaft" ? Ink : null, 0.1f));
         }
-        foreach (var f in plan.Fixtures.Where(f => rooms.Contains(f.Room) && f.Kind != "landing").OrderBy(f => f.Above + (f.Kind == "stairs" ? 0.1f : 0)))
+        // Of an atrium each storey shows its own balcony, and the lowest one what hangs right above it.
+        bool Here(Fixture f) => !f.Room.Atrium || f.Machine || f.Room.Level - (int)MathF.Round(f.Above / Planner.Storey) == Math.Min(level, f.Room.Level - 1);
+        foreach (var f in plan.Fixtures.Where(f => rooms.Contains(f.Room) && f.Kind != "landing" && Here(f)).OrderBy(f => f.Above + (f.Kind == "stairs" ? 0.1f : f.Machine ? 100 : 0)))
         {
-            if (f.Kind == "ring") { Marks.Add(new([.. f.Room.Edges.Select(e => f.Room.Middle + (e.From - f.Room.Middle) * ((f.Room.Radius - Planner.RingWidth) / f.Room.Radius) + shift)], null, Steel, 0.12f, Dashed: true)); continue; }
+            // On the upper storeys of an atrium the hole is dark, and what hangs across it is floor.
+            bool over = f.Room.Atrium && level < f.Room.Level;
+            string floor = Blend(style.ColorOf(f.Room.Department, plan.Recipe), 0.24f);
+            if (f.Kind == "bridge")
+            {
+                float walk = plan.Fixtures.First(m => m.Room == f.Room && m.Machine).Core + 0.2f + Planner.WalkWidth;
+                Marks.Add(new(Corners(f.Foot, shift), over ? floor : null, Steel, 0.12f, Dashed: !over));
+                Marks.Add(new(Circle(f.Foot.Middle + shift, walk), over ? floor : null, Steel, 0.12f, Dashed: !over));
+                continue;
+            }
+            if (f.Kind == "perch") { Marks.Add(new(Corners(f.Foot, shift), over ? floor : null, Steel, 0.12f, Dashed: !over)); continue; }
+            if (f.Kind == "ring") { Marks.Add(new([.. f.Room.Edges.Select(e => f.Room.Middle + (e.From - f.Room.Middle) * ((f.Room.Radius - Planner.RingWidth) / f.Room.Radius) + shift)], over ? Hole : null, Steel, 0.12f, Dashed: !over)); continue; }
             if (f.Machine) { Marks.Add(new(Circle(f.Foot.Middle + shift, f.Foot.Width / 2), Steel, Ink, 0.1f)); continue; }
             if (f.Kind is "deck" or "slab") { Marks.Add(new(Corners(f.Foot, shift), null, Steel, 0.12f, Dashed: true)); continue; }
             Box(f.Foot, f.Kind switch { "generator" => Alarm, "stairs" => "#FFFFFF", "pillar" => Ink, _ => Steel }, shift, Ink);
@@ -102,7 +115,7 @@ public sealed class PlanDrawing
             string color = w.Circuit is not null ? Alarm : Ink;
             foreach (int side in new[] { -1, 1 }) Line(w.At + along * side * half * slid, w.At + along * side * half * (1 + slid), color, 0.2f, shift);
         }
-        foreach (var c in plan.Climbs.Where(c => c.Lift ? c.Shaft!.Reaches(level) : c.From.Level == level || c.To.Level == level))
+        foreach (var c in plan.Climbs.Where(c => c.Lift ? c.Shaft!.Reaches(level) : c.From.Atrium ? MathF.Abs((plan.FloorBelow - c.Bottom.Y) / Planner.Storey + 1 - level) < 0.1f || MathF.Abs((plan.FloorBelow - c.Top.Y) / Planner.Storey + 1 - level) < 0.1f : c.From.Level == level || c.To.Level == level))
         {
             Vector2 at = new(c.Bottom.X, c.Bottom.Z), along = Compass.Flat(c.Facing + 1), back = -Compass.Flat(c.Facing);
             if (c.Lift) { var b = c.Shaft!.Bounds.Metres.Grow(-0.3f); Marks.Add(new(Corners(b, shift), null, Steel, 0.12f)); Line(new(b.X0, b.Z0), new(b.X1, b.Z1), Steel, 0.12f, shift); Line(new(b.X1, b.Z0), new(b.X0, b.Z1), Steel, 0.12f, shift); continue; }
@@ -123,7 +136,7 @@ public sealed class PlanDrawing
     /// </summary>
     private static Vector2 LabelSpot(Plan plan, Room r, float wide, float high)
     {
-        var things = plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "slab" or "ring")).Select(f => f.Foot).Concat(plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
+        var things = plan.Fixtures.Where(f => f.Room == r && f.Kind is not ("deck" or "slab" or "ring" or "bridge" or "perch")).Select(f => f.Foot).Concat(plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
         // A machine is dark, so rather a prop behind the name than that.
         var machine = plan.Fixtures.FirstOrDefault(f => f.Room == r && f.Machine)?.Foot;
         if (r.Hole is { } hole) things.Add(hole.Bounds.Metres);

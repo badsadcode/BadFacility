@@ -74,6 +74,8 @@ public sealed record Fixture(string Id, string Kind, Room Room, Area Foot, float
     public float Above { get; init; }
     /// <summary>The machine in the middle of a round hall. It is round itself, and its rectangle lies around it.</summary>
     public bool Machine => Kind is "tank" or "missile" or "cistern" or "reactor";
+    /// <summary>How far a machine reaches from its middle, above the height of a man. A bridge may come this close.</summary>
+    public float Core => Kind switch { "tank" => Foot.Width * 0.39f, "missile" => Foot.Width * 0.49f, "cistern" => Foot.Width / 2, _ => Foot.Width * 0.36f };
     /// <summary>What nobody can see past, or null.</summary>
     public Area? Blocks => Machine ? Foot.Grow(-0.16f * Foot.Width) : Kind is "rack" or "pillar" or "turbine" ? Foot.Grow(-0.26f) : null;
 }

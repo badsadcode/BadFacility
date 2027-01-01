@@ -21,6 +21,8 @@ public sealed partial class Builder
                 case "pillar": Pillar(f); break;
                 case "rack": Rack(f); break;
                 case "ring": Balcony(f); break;
+                case "bridge": Bridge(f); break;
+                case "perch": Perch(f); break;
                 case "tank": Tank(f); break;
                 case "missile": Missile(f); break;
                 case "cistern": Cistern(f); break;

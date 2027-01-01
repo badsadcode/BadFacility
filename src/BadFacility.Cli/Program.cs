@@ -35,6 +35,7 @@ internal static class Commands
           --damage 0..1       dirt, rubble and broken lamps (0.4)
           --loops 0..1        ways round beyond the one that every station has (0.4)
           --angles 0..1       how often rooms and corridors leave the right angle (0.6)
+          --atrium NAME       none, sometimes, always: a hall open through up to four storeys (sometimes)
           --color #C8641E     colour of the owner
           --text STATION      what stands on the lift house
           --name NAME         name of the files
@@ -65,7 +66,7 @@ internal static class Commands
             string key = args[i][2..];
             options[key] = flags.Contains(key) ? "yes" : i + 1 < args.Length ? args[++i] : throw new ArgumentException($"--{key} needs a value.");
         }
-        string[] known = [.. flags, "purpose", "style", "condition", "depth", "floor-depth", "damage", "loops", "angles", "color", "text", "name", "look", "storey", "cut", "seed", "lock", "room", "yaw", "pitch", "pixels", "size", "lod", "eye", "at"];
+        string[] known = [.. flags, "purpose", "style", "condition", "depth", "floor-depth", "damage", "loops", "angles", "atrium", "color", "text", "name", "look", "storey", "cut", "seed", "lock", "room", "yaw", "pitch", "pixels", "size", "lod", "eye", "at"];
         if (options.Keys.FirstOrDefault(k => !known.Contains(k)) is { } odd) throw new ArgumentException($"There is no --{odd}. Try: badfacility help");
         string Word(int i, string what) => i < words.Count ? words[i] : throw new ArgumentException($"Missing: {what}. Try: badfacility help");
         float Number(string key, float usual) => options.TryGetValue(key, out var v) ? float.TryParse(v, out float n) ? n : throw new ArgumentException($"--{key} needs a number.") : usual;
@@ -77,7 +78,7 @@ internal static class Commands
             {
                 Seed = !options.TryGetValue("seed", out var other) ? r.Seed : ulong.TryParse(other, out ulong s) ? s : throw new ArgumentException("--seed needs a whole number."),
                 Depth = (int)Number("depth", r.Depth), FloorDepth = Number("floor-depth", r.FloorDepth), Damage = Number("damage", r.Damage), Loops = Number("loops", r.Loops), Angles = Number("angles", r.Angles),
-                Size = options.GetValueOrDefault("size", r.Size),
+                Size = options.GetValueOrDefault("size", r.Size), Atrium = options.GetValueOrDefault("atrium", r.Atrium),
                 Purpose = options.GetValueOrDefault("purpose", r.Purpose), Style = options.GetValueOrDefault("style", r.Style), Condition = options.GetValueOrDefault("condition", r.Condition),
                 OwnerColor = options.GetValueOrDefault("color", r.OwnerColor), OwnerText = options.GetValueOrDefault("text", r.OwnerText), Name = options.GetValueOrDefault("name", r.Name),
             }).After(r).Check();

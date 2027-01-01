@@ -16,7 +16,7 @@ public sealed record Body(string Name, float Width, float Height, float Crouched
 /// </summary>
 public sealed record Recipe
 {
-    public const string ToolVersion = "0.3.0";
+    public const string ToolVersion = "0.4.0";
 
     public string Name { get; init; } = "";
     public string Version { get; init; } = ToolVersion;
@@ -43,6 +43,12 @@ public sealed record Recipe
     public float Loops { get; init; } = 0.4f;
     /// <summary>How often rooms and corridors leave the right angle: octagons and diagonal stretches. At 0 nearly everything is square.</summary>
     public float Angles { get; init; } = 0.6f;
+    /// <summary>
+    /// Whether the round hall is an atrium: open through up to four storeys, with balconies and bridges. none, sometimes, or always, as far as
+    /// there are two storeys. sometimes leaves it to the seed.
+    /// </summary>
+    public string Atrium { get; init; } = "sometimes";
+    public static readonly string[] Atriums = ["none", "sometimes", "always"];
     /// <summary>Rooms that stay where they are and as they are, whatever the seed says about the rest.</summary>
     public RoomLock[] Locks { get; init; } = [];
     /// <summary>Doors and corridors that stay because all their rooms are locked.</summary>
@@ -69,6 +75,7 @@ public sealed record Recipe
         Only("purpose", Purpose, [.. Core.Purpose.All.Select(p => p.Id)], "mine_head data_centre prison storage black_site");
         Only("parts", Parts, ["underground"], "surface both");
         Only("size", Size, Sizes, "");
+        Only("atrium", Atrium, Atriums, "");
         Only("condition", Condition, Conditions, "wrecked burnt overgrown");
         Core.Style.Get(Style);
         if (Depth is < 1 or > MostDepth) throw new ArgumentException($"depth goes from 1 to {MostDepth} storeys.");
@@ -95,6 +102,13 @@ public sealed record Recipe
         if (Locks.Length == 0) return;
         var purpose = Core.Purpose.Get(Purpose);
         var rooms = purpose.Lockable(Size, Depth).ToDictionary(r => r.Id);
+        // An atrium takes more storeys than a plain round hall, and its lock says how many.
+        foreach (var l in Locks.Where(l => l.Storeys > 0 && rooms.ContainsKey(l.Room)))
+        {
+            var room = rooms[l.Room];
+            if (room.Job != purpose.Round.Job || l.Storeys is < 2 or > Planner.MostAtrium || l.Storeys > room.Level) throw new ArgumentException($"The lock of '{l.Room}' cannot go through {l.Storeys} storeys.");
+            rooms[l.Room] = room with { Span = l.Storeys };
+        }
         foreach (var l in Locks)
         {
             if (!rooms.ContainsKey(l.Room)) throw new ArgumentException($"There is no room '{l.Room}' to lock in this kind of station. Shafts, stairs, corridors and vents cannot be locked.");
@@ -103,7 +117,7 @@ public sealed record Recipe
         if (Locks.GroupBy(l => l.Room).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ArgumentException($"'{twice.Key}' is locked twice.");
         bool Has(string id) => Locks.Any(l => l.Room == id);
         if (Has("control_room") && !Has("generator_hall")) throw new ArgumentException("control_room can only be locked together with generator_hall, because its window looks into it.");
-        if (Locks.Count(l => rooms[l.Room].Span == 2) > 1) throw new ArgumentException("There is only one round hall, so only one can be locked.");
+        if (Locks.Count(l => rooms[l.Room].Job == purpose.Round.Job) > 1) throw new ArgumentException("There is only one round hall, so only one can be locked.");
         foreach (var a in Locks) foreach (var b in Locks)
         {
             if (string.CompareOrdinal(a.Room, b.Room) >= 0 || !a.Bounds.Grow(1).Touches(b.Bounds)) continue;
@@ -153,7 +167,7 @@ public sealed record Recipe
     /// </summary>
     public Recipe After(Recipe before)
     {
-        bool moved = (Seed, Purpose, Size, Depth, Angles, Loops) != (before.Seed, before.Purpose, before.Size, before.Depth, before.Angles, before.Loops);
+        bool moved = (Seed, Purpose, Size, Depth, Angles, Loops, Atrium) != (before.Seed, before.Purpose, before.Size, before.Depth, before.Angles, before.Loops, before.Atrium);
         if (!moved || Locks.Length == 0) return this;
         var rooms = Core.Purpose.All.FirstOrDefault(p => p.Id == Purpose)?.Lockable(Size, Depth).Select(r => r.Id).ToHashSet() ?? [];
         rooms.IntersectWith(Locks.Where(l => l.State != LockState.Released).Select(l => l.Room));

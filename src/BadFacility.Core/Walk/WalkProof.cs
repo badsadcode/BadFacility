@@ -74,7 +74,7 @@ public static class WalkProof
         {
             // From the middle of squares, away from machines and props.
             var squares = r.Cells.Where(c => Enumerable.Range(-1, 3).All(dx => Enumerable.Range(-1, 3).All(dz => r.At(c.Key.X + dx, c.Key.Z + dz) == Cell.Full))).Select(c => c.Key).OrderBy(c => c.X).ThenBy(c => c.Z).ToList();
-            var full = f.Plan.Fixtures.Where(x => x.Room == r && x.Kind != "ring").Select(x => x.Foot).Concat(f.Plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
+            var full = f.Plan.Fixtures.Where(x => x.Room == r && x.Kind is not ("ring" or "bridge" or "perch")).Select(x => x.Foot).Concat(f.Plan.Places.Where(p => p.Room == r).Select(p => p.Foot)).ToList();
             squares = [.. squares.Where(c => !full.Any(a => a.Grow(0.1f).Holds(new Vector2(c.X, c.Z) * Compass.Square)))];
             if (r.Id == "lift_shaft") continue; // the car fills it
             for (int i = 0; i < 90; i++)

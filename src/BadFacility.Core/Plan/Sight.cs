@@ -15,6 +15,20 @@ public static class Sight
         foreach (var w in plan.Ways) if (w.B is { } b) Pair(w.A, b);
         // One looks down the open ladder shaft from the hut. From the shaft room one sees the shaft, but no daylight.
         foreach (var c in plan.Climbs) if (!c.Lift && c.From != c.To) Pair(c.From, c.To);
+        // Through a hall of several storeys one looks from the door of one storey down through that of another. Such a line is steep: it meets
+        // the floor or the ceiling less than 12 m from either door. So these are all rooms it can come to, and it is never longer than 45 m.
+        foreach (var hall in plan.Rooms.Where(r => r.Span > 1 && r.Kind == RoomKind.Room))
+        {
+            var near = new HashSet<Room>();
+            foreach (var w in plan.WaysOf(hall)) if (w.Other(hall) is { } next)
+            {
+                var behind = new List<Room> { next };
+                for (int i = 0; i < behind.Count; i++)
+                    foreach (var v in plan.WaysOf(behind[i])) if (v.Other(behind[i]) is { } far && far != hall && v.Level == w.Level && Vector2.Distance(v.At, w.At) < 13 && !behind.Contains(far)) behind.Add(far);
+                near.UnionWith(behind);
+            }
+            foreach (var a in near) foreach (var b in near) if (a != b) Pair(a, b);
+        }
         for (int level = 0; level <= plan.Lowest; level++) Lines(plan, level, line => { for (int i = 0; i < line.Count; i++) for (int j = i + 1; j < line.Count; j++) Pair(line[i].Room, line[j].Room); });
     }
 
@@ -30,11 +44,20 @@ public static class Sight
     internal static bool TooLong(Plan plan, int level, int first, float most)
     {
         bool found = false;
-        Lines(plan, level, line => found |= line[^1].To - line[0].From > most && line.Any(l => l.Room.Index >= first), stop: () => found);
+        Lines(plan, level, line => found |= line[^1].To - line[0].From > most && line.Any(l => l.Room.Index >= first), stop: () => found, from: w => w.A.Index >= first || w.B!.Index >= first);
         return found;
     }
 
-    private static void Lines(Plan plan, int level, Action<List<(Room Room, float From, float To)>> found, bool blocked = false, Func<bool>? stop = null)
+    /// <summary>The same for lines through one room, when what stands in it is known already. High racks and pillars of others may still end them.</summary>
+    internal static bool TooLongThrough(Plan plan, int level, Room room, float most)
+    {
+        bool found = false;
+        Lines(plan, level, line => found |= line[^1].To - line[0].From > most && line.Any(l => l.Room == room), blocked: true, stop: () => found, from: w => w.A == room || w.B == room);
+        return found;
+    }
+
+    /// <param name="from">Only lines through these openings, or through all of them.</param>
+    private static void Lines(Plan plan, int level, Action<List<(Room Room, float From, float To)>> found, bool blocked = false, Func<bool>? stop = null, Func<Way, bool>? from = null)
     {
         var owner = new Dictionary<(int, int), Room>();
         foreach (var r in plan.Rooms.Where(r => r.Reaches(level))) foreach (var c in r.Cells.Keys) owner.TryAdd(c, r);
@@ -46,7 +69,7 @@ public static class Sight
             var area = Area.Before(w.At - Compass.Flat(w.Facing) * 0.25f, w.Facing, w.Width + 0.4f, 0.5f);
             for (float x = area.X0 + 0.05f; x < area.X1; x += 0.1f) for (float z = area.Z0 + 0.05f; z < area.Z1; z += 0.1f) gaps.Add((Compass.SquareAt(x), Compass.SquareAt(z)));
         }
-        if (blocked) foreach (var a in plan.Fixtures.Where(f => f.Room.Level == level || f.Machine && f.Room.Reaches(level)).Select(f => f.Blocks).OfType<Area>())
+        if (blocked) foreach (var a in plan.Fixtures.Where(f => f.Room.Level == level || f.Machine && f.Room.Reaches(level) && f.Height > (f.Room.Level - level) * Planner.Storey + 1.8f).Select(f => f.Blocks).OfType<Area>())
             for (int x = Compass.SquareAt(a.X0); x <= Compass.SquareAt(a.X1); x++) for (int z = Compass.SquareAt(a.Z0); z <= Compass.SquareAt(a.Z1); z++) owner.Remove((x, z));
         // As one array, because a proof asks for millions of squares: the number of the room there, or one of these two.
         const int rock = -1, gap = -2;
@@ -59,7 +82,7 @@ public static class Sight
         foreach (var ((x, z), r) in owner) squares[(z - z0) * nx + x - x0] = r.Index;
         List<(Room, float, float)> line = [];
         List<(Room Room, float From, float To)> behind = [], before = [];
-        foreach (var w in ways)
+        foreach (var w in from is null ? ways : ways.Where(from))
             for (int k = -3; k <= 3; k++)
             {
                 if (stop?.Invoke() == true) return;

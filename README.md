@@ -1,10 +1,10 @@
 # BadFacility
 
 Makes underground stations from a seed, with the lift house, ladder hut and exhaust stack that stand above them: one to six storeys, small, medium or large, a generator hall,
-big staircases, open halls, halls full of racks, and a round hall two storeys high with a balcony and a machine in its middle. Rooms can be octagons and
+big staircases, open halls, halls full of racks, and a round hall with a machine in its middle, which can be an atrium: open through up to four storeys. Rooms can be octagons and
 corridors diagonal. A game gets glTF models, collision, a walking map and the plan as data.
 
-A Bad Ideas Works tool. This is version 0.3 of [the design](docs/design.md).
+A Bad Ideas Works tool. This is version 0.4 of [the design](docs/design.md).
 
 | Purpose | Its prize | In its round hall |
 | --- | --- | --- |
@@ -14,6 +14,10 @@ A Bad Ideas Works tool. This is version 0.3 of [the design](docs/design.md).
 | `power_station` | Switch room | A reactor |
 
 A storey has 6 to 10 rooms in a small station, about one and a half times as many in a medium one and twice as many in a large one. There are three styles, `industrial`, `bunker` and `clean`, and two conditions: `abandoned` begins in emergency light, in a `working` station the generator runs.
+
+**Atrium** is `none`, `sometimes` (the seed decides) or `always`. Instead of the plain round hall, which is two storeys high with one balcony, the station then has one that is open
+through three or four storeys, or two if there are no more. Every storey has a balcony with one to three doors. Bridges lead to a walk around the machine, which is as high as the hall, and
+ladders join the balconies, each on the other side than the one before. Planning takes up to two and a half times as long.
 
 ## Running it
 
@@ -54,19 +58,21 @@ godot --path godot --headless --import
 godot --path godot --headless --fixed-fps 60
 ```
 
-Results of 2026-12-31 for version 0.3, over all purposes, styles and conditions, though not every combination of them, on 32 threads:
+Results of 2027-01-01 for version 0.4, over all purposes, styles and conditions, though not every combination of them, on 32 threads. Without a note, the atrium is on `sometimes`:
 
 | Stations | Passed | Time each |
 | --- | --- | --- |
-| 460 with two storeys, small to large | all | 1.0 to 2.9 s |
-| 70 with three storeys, medium and large | all | 3.0 to 4.1 s |
-| 30 with six storeys, small and large | all | up to 13.6 s, the longest 18.4 s |
+| 560 with two storeys, small to large | all | 0.9 to 2.3 s |
+| 70 with three storeys, medium and large | all | 3.4 to 4.3 s |
+| 30 with six storeys, small and large | all | 6.6 and 15.4 s, the longest 23.2 s |
 | 30 with one storey, large | all | 0.9 s |
-| 170 planned anew around three or five locked rooms | all | 2.6 to 4.0 s with the first plan, the longest 24.8 s |
-| 30 planned anew around all their rooms | 23, no layout found for the others | 4.3 s |
+| 165 with an atrium for certain, two to six storeys | all | 1.3 to 11.2 s, the longest 26.9 s |
+| 220 planned anew around three or five locked rooms | all | 1.9 to 4.4 s with the first plan, the longest 12.9 s |
+| 30 planned anew around three locked rooms, with an atrium | 29, no layout found for the other | 5.9 s |
+| 30 planned anew around all their rooms | 28, no layout found for the others | 2.4 s |
 
-Around three to five locked rooms, 68 to 78 % of the furniture in them stayed exactly where it was. The rest made way for new doors. In Godot, five stations with one to six
-storeys were walked through completely, the largest with 155 rooms.
+Around three to five locked rooms, 67 to 76 % of the furniture in them stayed exactly where it was. The rest made way for new doors. In Godot, five stations with one to six
+storeys, three of them with an atrium, were walked through completely, the largest with 151 rooms. In one of two runs Godot warned once that its physics ran out of jobs.
 
 ## What is missing
 
