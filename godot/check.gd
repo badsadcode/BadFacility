@@ -1,6 +1,6 @@
 extends Node3D
 ## Puts every station in stations/ into a flat height map with holes, rides down, walks a real physics body into every room, and leaves by
-## the ladder with the power off. It reads only the exported files, so it also shows how a game can use them.
+## the ladder with the power off. In a sunken station it starts beside the boat and goes back there, and to the diver's lock. It reads only the exported files, so it also shows how a game can use them.
 ##   badfacility make 3 godot/stations
 ##   godot --path godot --headless --import   and then   godot --path godot --headless --fixed-fps 60 [-- name]
 ##   With pictures, in a window:              godot --path godot --fixed-fps 60 -- --pictures [name]
@@ -68,8 +68,7 @@ func _build(id: String) -> void:
 	for n: Node in model.find_children("*", "", true, false):
 		var extras: Variant = n.get_meta("extras") if n.has_meta("extras") else null
 		if extras is Dictionary and extras.has("noor") and extras.noor.has("marker"): markers[extras.noor.marker] = markers.get(extras.noor.marker, 0) + 1
-		# All doors stand open.
-		if extras is Dictionary and extras.has("moves") and extras.moves.works != "lift_a": n.position += _vector(extras.moves.axis) * (extras.moves.max - extras.moves.rest)
+		if extras is Dictionary and extras.has("moves") and extras.moves.works != "lift_a": _open(n, extras.moves)
 	for k: String in manifest.markers: _expect(markers.get(k, 0) == int(manifest.markers[k]), "%s has %d markers %s, the manifest says %d" % [id, markers.get(k, 0), k, manifest.markers[k]])
 	var emergency: int = data.lamps.filter(func(l: Dictionary) -> bool: return l.state == "emergency").size()
 	_expect(model.find_children("*", "OmniLight3D", true, false).size() == emergency, id + " lost lamps")
@@ -83,7 +82,7 @@ func _build(id: String) -> void:
 		box.size = _vector(p.prop.size)
 		var at := Transform3D(Basis.looking_at(-_vector(p.way)), _vector(p.at) + Vector3.UP * box.size.y / 2)
 		_solid(box, at)
-	_height_map(id)
+	if not _sunken(): _height_map(id)
 	_read_map(id)
 
 	person = CharacterBody3D.new()
@@ -96,6 +95,17 @@ func _build(id: String) -> void:
 	person.floor_max_angle = deg_to_rad(50)
 	person.floor_snap_length = 0.3
 	stage.add_child(person)
+
+func _sunken() -> bool: return data.get("site", "") == "sunken"
+
+## All doors stand open, as in the walking map. In a sunken station the hatches to the sea stay shut, and broken doors stay as they are.
+func _open(leaf: Node3D, moves: Dictionary) -> void:
+	if _sunken():
+		for w: Dictionary in data.ways:
+			if w.id == moves.works and (w.state == "broken" or null in w.between): return
+	var left: float = moves.max - moves.rest
+	if moves.get("kind", "") == "turn": leaf.rotate(_vector(moves.axis), left)
+	else: leaf.position += _vector(moves.axis) * left
 
 func _solid(shape: Shape3D, at: Transform3D) -> void:
 	var holder := CollisionShape3D.new()
@@ -226,7 +236,7 @@ func _tour(id: String) -> void:
 	var start: Node3D = model.find_child("Marker_SpawnPlayer_start", true, false)
 	_place(start.global_position)
 	for i in 30: await _step(Vector3.ZERO)
-	if not _expect(person.is_on_floor() and absf(_feet().y) < 0.1, "%s: the ground does not hold at the start, feet at %s" % [id, _feet()]): return
+	if not _expect(person.is_on_floor() and absf(_feet().y - start.global_position.y) < 0.1, "%s: the ground does not hold at the start, feet at %s" % [id, _feet()]): return
 	var todo := {}
 	for o: Dictionary in data.rooms: if o.kind != "shaft": todo[int(o.index)] = o.id
 	var all := todo.size()
@@ -236,6 +246,14 @@ func _tour(id: String) -> void:
 	# From the prize out again, with the power gone.
 	var prize: int = data.rooms.filter(func(o: Dictionary) -> bool: return "prize" in o.roles)[0].index
 	if not await _go(id, func(s: Vector3i) -> bool: return _room(s) == prize and _way(s) == NONE, true, {}): return
+	if _sunken():
+		var berth := start.global_position
+		var lock: String = data.airlocks.filter(func(a: Dictionary) -> bool: return a.id == "airlock_escape")[0].room
+		var escape: int = data.rooms.filter(func(o: Dictionary) -> bool: return o.id == lock)[0].index
+		if not await _go(id, func(s: Vector3i) -> bool: return _point(s).distance_to(berth) < 0.6, false, {}): return
+		if not await _go(id, func(s: Vector3i) -> bool: return _room(s) == escape and _way(s) == NONE, false, {}): return
+		print("  %s: walked %d m into all %d rooms, back to the boat and to the diver's lock without power" % [id, walked, all])
+		return
 	var hut: Dictionary = data.ways.filter(func(w: Dictionary) -> bool: return w.kind == "entrance" and "ladder_hut" in w.between)[0]
 	var outside := _vector(hut.at) + _vector(hut.facing) * 2
 	if not await _go(id, func(s: Vector3i) -> bool: return Vector2(_point(s).x - outside.x, _point(s).z - outside.z).length() < 0.6 and s.x == 0, false, {}): return

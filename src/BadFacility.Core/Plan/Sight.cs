@@ -40,6 +40,38 @@ public static class Sight
         return most;
     }
 
+    /// <summary>
+    /// The two ends of lines on one storey that are longer than they may be, the worst first. Of all lines between the same two rooms it
+    /// gives only the longest.
+    /// </summary>
+    internal static List<(Vector2 From, Vector2 To)> TooFar(Plan plan, int level, Func<IEnumerable<Room>, float> limit)
+    {
+        var worst = new Dictionary<(int, int), (float Over, Vector2 From, Vector2 To)>();
+        float least = limit([]);
+        Vector2 at = default, way = default;
+        Lines(plan, level, line =>
+        {
+            float far = line[^1].To - line[0].From;
+            if (far <= least) return;
+            float over = far - limit(line.Select(l => l.Room));
+            var ends = (Math.Min(line[0].Room.Index, line[^1].Room.Index), Math.Max(line[0].Room.Index, line[^1].Room.Index));
+            if (over > 0 && (!worst.TryGetValue(ends, out var known) || known.Over < over)) worst[ends] = (over, at + way * line[0].From, at + way * line[^1].To);
+        }, blocked: true, ray: (a, w) => (at, way) = (a, w));
+        return [.. worst.OrderByDescending(w => w.Value.Over).ThenBy(w => w.Key).Select(w => (w.Value.From, w.Value.To))];
+    }
+
+    /// <summary>The longest free line that touches none of these rooms, and the longest of the others.</summary>
+    public static (float Without, float With) LongestWithout(Plan plan, Func<Room, bool> these)
+    {
+        float without = 0, with = 0;
+        for (int level = 1; level <= plan.Lowest; level++) Lines(plan, level, line =>
+        {
+            float far = line[^1].To - line[0].From;
+            if (line.Any(l => these(l.Room))) with = MathF.Max(with, far); else without = MathF.Max(without, far);
+        }, blocked: true);
+        return (without, with);
+    }
+
     /// <summary>Whether a line longer than this goes through a room from this number on. Asked before anything stands in the rooms, so it is on the safe side.</summary>
     internal static bool TooLong(Plan plan, int level, int first, float most)
     {
@@ -57,7 +89,8 @@ public static class Sight
     }
 
     /// <param name="from">Only lines through these openings, or through all of them.</param>
-    private static void Lines(Plan plan, int level, Action<List<(Room Room, float From, float To)>> found, bool blocked = false, Func<bool>? stop = null, Func<Way, bool>? from = null)
+    /// <param name="ray">Told before each line from where it is measured, and which way.</param>
+    private static void Lines(Plan plan, int level, Action<List<(Room Room, float From, float To)>> found, bool blocked = false, Func<bool>? stop = null, Func<Way, bool>? from = null, Action<Vector2, Vector2>? ray = null)
     {
         var owner = new Dictionary<(int, int), Room>();
         foreach (var r in plan.Rooms.Where(r => r.Reaches(level))) foreach (var c in r.Cells.Keys) owner.TryAdd(c, r);
@@ -96,7 +129,7 @@ public static class Sight
                     Walk(at, way, before);
                     for (int i = behind.Count - 1; i >= 0; i--) line.Add((behind[i].Room, -behind[i].To, -behind[i].From));
                     line.AddRange(before);
-                    if (line.Count > 1) found(line);
+                    if (line.Count > 1) { ray?.Invoke(at, way); found(line); }
                 }
             }
 

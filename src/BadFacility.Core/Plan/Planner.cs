@@ -36,6 +36,7 @@ public sealed partial class Planner
     public static Plan Make(Recipe recipe, ulong? surface = null)
     {
         recipe.Check();
+        if (recipe.Sunken) return SunkenPlanner.Make(recipe);
         var rejected = new SortedDictionary<string, int>();
         (Plan? Plan, string Why) Try(int layout, int[] lower, int? wings = null)
         {
@@ -87,7 +88,7 @@ public sealed partial class Planner
             foreach (var (k, n) in rejected) plan.Rejected[k] = n;
             return plan;
         }
-        throw new NoLayoutException(recipe.Seed, rejected, recipe.Locks.Count(l => l.State != LockState.New));
+        throw new NoLayoutException(recipe.Seed, rejected, recipe.Locks.Count(l => l.State != LockState.New), recipe.PrizeWalk);
     }
 
     /// <param name="lower">A number for each storey below the first. Those that are not decided yet are missing, and the station ends above them.</param>
@@ -110,6 +111,7 @@ public sealed partial class Planner
         if (recipe.Depth > 1) _roundOn = deep.Whole(2, recipe.Depth);
         // Storeys that are not planned yet have to count here too, or the first floor would change when they come.
         _liftTo = Math.Min(Reserve(liftTo), depth);
+        _prizeOn = PrizeLevel();
         Underground(depth, level => Rng.For(recipe.Seed, $"below {layout} {string.Join(' ', lower.Take(level - 1))}"));
         _level = 1;
         Surface(Rng.For(surface, $"surface {layout}"));
@@ -156,8 +158,12 @@ public sealed partial class Planner
 
         // Side rooms hang on whatever is there. The order is random, which changes who gets the good places.
         Room? ladderRoom = null, store = null, lab = null;
-        var jobs = new List<string> { "ladder", "store", "lab" };
+        var jobs = new List<string> { "ladder", "store" };
+        if (_prizeOn == 1) jobs.Add("lab");
         _rng.Shuffle(jobs);
+        // Whoever asks for a long walk gets the prize last, at a room that is not beside the generator hall.
+        bool far = _recipe.PrizeWalk > 0 && jobs.Remove("lab");
+        if (far) jobs.Add("lab");
         foreach (string job in jobs)
             switch (job)
             {
@@ -172,7 +178,7 @@ public sealed partial class Planner
                     store = Attach(_rng.Pick(new[] { spine, guard, lobby, control, ladderRoom ?? hall }), NewRoom("store"), (11, 16), (12, 19), WayKind.Door);
                     break;
                 default:
-                    lab = Attach(_rng.Pick(new[] { hall, spine, ladderRoom ?? hall, hall }), _purpose.Prize, "main");
+                    lab = Attach(_rng.Pick(far ? [lobby, guard, store!, ladderRoom!] : new[] { hall, spine, ladderRoom ?? hall, hall }), _purpose.Prize, "main");
                     break;
             }
 
@@ -182,7 +188,8 @@ public sealed partial class Planner
         var extras = _purpose.Extras.ToList();
         _rng.Shuffle(extras);
         var more = new List<Room>();
-        foreach (var wish in LockedFirst(extras, _rng.Whole(1, 2))) try { more.Add(Attach(_rng.Pick(new[] { spine, lobby, ladderRoom!, guard }), wish)); } catch (Stuck) when (!Locked(wish.Job)) { }
+        // Where the prize lies deeper, one more of them takes its place.
+        foreach (var wish in LockedFirst(extras, _rng.Whole(1, 2) + (_prizeOn == 1 ? 0 : 1))) try { more.Add(Attach(_rng.Pick(new[] { spine, lobby, ladderRoom!, guard }), wish)); } catch (Stuck) when (!Locked(wish.Job)) { }
 
         // A control room without any door is a museum piece.
         if (!HasDoor() && !Corridor(control, _rng.Pick(new[] { guard, lobby, spine, store! }))) throw new Stuck("a corridor to the control room");
@@ -211,11 +218,12 @@ public sealed partial class Planner
         var own = _rng;
         for (int level = 2; level <= depth; level++) { _rng = below(level); Lower(level, above); above = _lowest; }
         if (_wings is not null) for (int level = 1; level <= depth; level++) { (_rng, _level) = (_wings(level), level); Grow(_pools[level]); }
-        var wings = _pools[1].Where(r => r.Kind == RoomKind.Room && r != hall).Except(new[] { lobby, guard, control, store!, lab!, ladderRoom! }).Except(more).ToList();
+        Room[] heart = [lobby, guard, control, store!, .. lab is null ? Array.Empty<Room>() : [lab], ladderRoom!];
+        var wings = _pools[1].Where(r => r.Kind == RoomKind.Room && r != hall).Except(heart).Except(more).ToList();
         if (depth > 1) FinishLower();
         (_rng, _level) = (own, 1);
 
-        foreach (var room in new[] { lobby, guard, control, store!, lab!, ladderRoom! }.Concat(more).Concat(wings)) Shape(room);
+        foreach (var room in heart.Concat(more).Concat(wings)) Shape(room);
         // The hall keeps the corners where its catwalk ends.
         Bevel(hall, 0.25f, [.. Needs(hall), .. _plan.Fixtures.Where(f => f.Room == hall).Select(f => f.Foot.Grow(f.Kind == "generator" ? 1.6f : 0.9f))]);
 
@@ -231,7 +239,7 @@ public sealed partial class Planner
         _plan.Fixtures.Add(new("landing_a", "landing", well, Area.Before(well.Middle - Compass.Flat(facing) * (LadderShaft * Compass.Square / 2), facing, LadderShaft * Compass.Square, 1.2f), 0.1f, facing) { Above = _recipe.FloorDepth / 2 });
 
         hall.Roles.AddRange(["power_source", "hold"]);
-        lab!.Roles.Add("prize");
+        lab?.Roles.Add("prize");
         ladderRoom!.Roles.Add("escape");
         control.Roles.Add("overlook");
     }

@@ -46,13 +46,24 @@ public sealed class WalkMap
         foreach (var part in f.Parts)
         {
             // Doors stand open, and the car of the lift waits at every stop.
-            if (part.Move is { } m && m.Works == "lift_a") foreach (var stop in _plan.Lift.Stops) Soup.Add(part.Solid, part.At with { Y = stop.Height });
+            if (part.Move is { Turns: true } door) { float gone = OpenAt(door); Soup.Add(part.Solid, p => part.Placed(p, gone)); }
+            else if (part.Move is { } m && m.Works == "lift_a") foreach (var stop in _plan.Lift.Stops) Soup.Add(part.Solid, part.At with { Y = stop.Height });
+            // On the sea bed doors are narrower, and there it matters that a broken one stays as it hangs.
+            else if (_plan.Sea is not null && part.Move is { } stuck && _plan.Ways.Any(w => w.Id == stuck.Works && w.State == "broken")) Soup.Add(part.Solid, part.At);
             else if (part.Move is { } move) Soup.Add(part.Solid, part.At + move.Axis * (move.Max - move.Rest));
             else Soup.Add(part.Solid, part.At);
         }
-        Soup.Add(Facility.GroundOf(_plan));
+        if (_plan.Sea is null) Soup.Add(Facility.GroundOf(_plan));
         Facility.AddPlaces(_plan, Soup);
+        if (_plan.Sea is null) Storeys(); else SunkenFloors();
+        Measure(person);
+    }
 
+    /// <summary>How far something on a hinge stands open on the map. Hatches into the sea stay shut: nobody walks there.</summary>
+    private float OpenAt(Move m) => _plan.Ways.FirstOrDefault(w => w.Id == m.Works)?.B is null ? 0 : m.Max;
+
+    private void Storeys()
+    {
         float below = _plan.FloorBelow, gallery = below + 2.6f;
         AddLevel("ground", -1, 2.5f, 0);
         AddLevel("floor_1", below - 0.3f, gallery, 1);
@@ -64,7 +75,21 @@ public sealed class WalkMap
             // The stairs in between. Their upper end belongs to the storey above.
             AddLevel($"floor_{l}_stairs", floor + 2.6f, floor + Planner.Storey - 0.3f, l);
         }
+    }
 
+    /// <summary>On the sea bed floors lie closer together, so the lower flight of the stairs still belongs to the floor and the upper one to the level above it.</summary>
+    private void SunkenFloors()
+    {
+        for (int l = 1; l <= _plan.Lowest; l++)
+        {
+            float floor = _plan.FloorOf(l);
+            AddLevel($"floor_{l}", floor - 0.3f, floor + 1.9f, l);
+            if (_plan.Rooms.Any(r => r.Level == l && r.Job == "stairwell")) AddLevel($"floor_{l}_stairs", floor + 1.9f, floor + Sea.FloorToFloor - 0.3f, l);
+        }
+    }
+
+    private void Measure(Body person)
+    {
         for (int l = 0; l < Levels.Count; l++)
         {
             var level = Levels[l];
@@ -188,19 +213,20 @@ public sealed class WalkMap
     }
 
     /// <summary>Everything that can be reached, with the step that led there.</summary>
-    public Dictionary<Spot, (Spot From, Link? By)?> Reach(IEnumerable<Spot> from, Body who, bool power, bool climbs = true)
+    /// <param name="dry">Squares that may be used. In a sunken station some are under water.</param>
+    public Dictionary<Spot, (Spot From, Link? By)?> Reach(IEnumerable<Spot> from, Body who, bool power, bool climbs = true, Func<Spot, bool>? dry = null)
     {
         var found = new Dictionary<Spot, (Spot, Link?)?>();
         var queue = new Queue<Spot>();
         foreach (var s in from) if (found.TryAdd(s, null)) queue.Enqueue(s);
-        while (queue.TryDequeue(out var at)) foreach (var (to, by) in Steps(at, who, power, climbs)) if (found.TryAdd(to, (at, by))) queue.Enqueue(to);
+        while (queue.TryDequeue(out var at)) foreach (var (to, by) in Steps(at, who, power, climbs)) if (dry?.Invoke(to) != false && found.TryAdd(to, (at, by))) queue.Enqueue(to);
         return found;
     }
 
     /// <summary>The steps to a goal, first to last, or null.</summary>
-    public List<(Spot To, Link? By)>? Path(Spot from, Func<Spot, bool> goal, Body who, bool power)
+    public List<(Spot To, Link? By)>? Path(Spot from, Func<Spot, bool> goal, Body who, bool power, Func<Spot, bool>? dry = null)
     {
-        var reach = Reach([from], who, power);
+        var reach = Reach([from], who, power, dry: dry);
         foreach (var end in reach.Keys)
         {
             if (!goal(end)) continue;
@@ -208,6 +234,32 @@ public sealed class WalkMap
             for (var at = end; reach[at] is { } step; at = step.From) path.Add((at, step.By));
             path.Reverse();
             return path;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// How far one walks from here to a goal by the shortest way, with power, or null if there is none. Squares next to each other and across a
+    /// corner count, which can make it up to 8 % longer than a stretched string. Rides and ladders cost nothing.
+    /// </summary>
+    public float? Metres(Spot from, Func<Spot, bool> goal, Body who)
+    {
+        var far = new Dictionary<Spot, float> { [from] = 0 };
+        var done = new HashSet<Spot>();
+        var queue = new PriorityQueue<Spot, float>([(from, 0)]);
+        while (queue.TryDequeue(out var at, out _))
+        {
+            if (!done.Add(at)) continue;
+            if (goal(at)) return far[at];
+            void To(Spot to, float more)
+            {
+                if (done.Contains(to) || far.TryGetValue(to, out float known) && known <= far[at] + more) return;
+                queue.Enqueue(to, far[to] = far[at] + more);
+            }
+            var beside = new List<Spot>();
+            foreach (var (to, by) in Steps(at, who, power: true)) { To(to, by is null ? Compass.Square : 0); if (by is null) beside.Add(to); }
+            // Across a corner only where both ways around it are free.
+            foreach (var corner in beside.SelectMany(b => Steps(b, who, power: true, climbs: false)).GroupBy(s => s.To).Where(g => g.Count() > 1)) To(corner.Key, Compass.Square * 1.4142f);
         }
         return null;
     }

@@ -138,7 +138,7 @@ public sealed partial class Builder
             b.Quad(P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), Vector3.UnitY, Material.Floor, Dirty(_style["floor"], P(i, j), 1.3f), Dirty(_style["floor"], P(i + 1, j), 1.3f), Dirty(_style["floor"], P(i + 1, j + 1), 1.3f), Dirty(_style["floor"], P(i, j + 1), 1.3f));
         }
         // The open side is the one with the flights: the front of the balcony, the back of the platform.
-        bool balcony = f.Above > Planner.Storey - 1;
+        bool balcony = f.Above > _plan.StoreyHeight - 1;
         Vector3 ahead = Compass.Vector(f.Facing), across = Compass.Vector(f.Facing + 1), edge = Geo.Flat(a.Middle, top) + ahead * ((balcony ? 1 : -1) * ((f.Facing % 2 == 0 ? a.Width : a.Length) / 2 - 0.05f));
         float half = (f.Facing % 2 == 0 ? a.Length : a.Width) / 2;
         // Rail between the flights that end here.

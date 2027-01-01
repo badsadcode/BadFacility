@@ -29,10 +29,14 @@
           <NumericUpDown x:Name="SeedBox" Minimum="0" Maximum="18446744073709551615" Increment="1" FormatString="0" AutomationProperties.Name="Seed" />
           <Button x:Name="ShuffleButton" Grid.Column="1" Classes="primary" Content="Shuffle" ToolTip.Tip="Another station with the same settings. Locked rooms stay" />
         </Grid>
-        <TextBlock Classes="group" Text="Locked rooms" />
-        <TextBlock x:Name="LocksText" Classes="muted" TextWrapping="Wrap" />
-        <WrapPanel x:Name="LockList" Margin="0,4,0,0" />
-        <Button x:Name="UnlockAllButton" Content="Unlock all" IsVisible="False" Margin="0,4,0,0" />
+        <TextBlock Classes="group" Text="Where it lies" />
+        <ListBox x:Name="SiteList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Where it lies"><ListBoxItem>Underground</ListBoxItem><ListBoxItem ToolTip.Tip="Concrete buildings on the sea bed. Only from within so far">Under water</ListBoxItem></ListBox>
+        <StackPanel x:Name="LocksPanel">
+          <TextBlock Classes="group" Text="Locked rooms" />
+          <TextBlock x:Name="LocksText" Classes="muted" TextWrapping="Wrap" />
+          <WrapPanel x:Name="LockList" Margin="0,4,0,0" />
+          <Button x:Name="UnlockAllButton" Content="Unlock all" IsVisible="False" Margin="0,4,0,0" />
+        </StackPanel>
         <TextBlock Classes="group" Text="What it was built for" />
         <ComboBox x:Name="PurposeBox" HorizontalAlignment="Stretch" AutomationProperties.Name="Purpose" />
         <TextBlock x:Name="PurposeText" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" />
@@ -43,13 +47,27 @@
         </Grid>
         <TextBlock Classes="group" Text="Size of each storey" />
         <ListBox x:Name="SizeList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Size"><ListBoxItem>Small</ListBoxItem><ListBoxItem>Medium</ListBoxItem><ListBoxItem>Large</ListBoxItem></ListBox>
-        <TextBlock Classes="group" Text="Storeys below ground" />
+        <TextBlock x:Name="DepthTitle" Classes="group" Text="Storeys below ground" />
         <ListBox x:Name="DepthList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Storeys" />
-        <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="Below the first lie big staircases, open halls, racks and one round hall. Large and deep stations take much longer to plan." />
+        <TextBlock x:Name="DepthAbout" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="Below the first lie big staircases, open halls, racks and one round hall. Large and deep stations take much longer to plan." />
+        <StackPanel x:Name="SeaPanel" IsVisible="False">
+          <TextBlock Classes="group" Text="Dock" />
+          <ListBox x:Name="DockList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Dock" ToolTip.Tip="A pool in the floor of a hall, or a hatch in the wall that the boat lies against"><ListBoxItem>Pool</ListBoxItem><ListBoxItem>Hatch in the wall</ListBoxItem></ListBox>
+          <TextBlock Classes="group" Text="Boat: width, length, height in metres" />
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+            <NumericUpDown x:Name="BoatWidth" Minimum="2" Maximum="8" Increment="0.5" FormatString="0.0" ShowButtonSpinner="False" AutomationProperties.Name="Width of the boat" />
+            <NumericUpDown x:Name="BoatLength" Minimum="4" Maximum="24" Grid.Column="1" Increment="0.5" FormatString="0.0" ShowButtonSpinner="False" AutomationProperties.Name="Length of the boat" />
+            <NumericUpDown x:Name="BoatHeight" Minimum="1.5" Maximum="8" Grid.Column="2" Increment="0.5" FormatString="0.0" ShowButtonSpinner="False" AutomationProperties.Name="Height of the boat" />
+          </Grid>
+        </StackPanel>
+        <StackPanel x:Name="GroundPanel">
         <TextBlock Classes="group" Text="Atrium" />
         <ListBox x:Name="AtriumList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Atrium" ToolTip.Tip="Instead of the round hall: one that is open through up to four storeys, with balconies and bridges"><ListBoxItem>None</ListBoxItem><ListBoxItem>Sometimes</ListBoxItem><ListBoxItem>Always</ListBoxItem></ListBox>
+        <TextBlock Classes="group" Text="Floor of the prize" />
+        <ListBox x:Name="PrizeList" Classes="segments" HorizontalAlignment="Left" AutomationProperties.Name="Floor of the prize" ToolTip.Tip="The locked room that opens once the generator runs. Shuffled leaves its floor to the seed"><ListBoxItem>First</ListBoxItem><ListBoxItem>Deepest</ListBoxItem><ListBoxItem>Shuffled</ListBoxItem></ListBox>
+        </StackPanel>
         <StackPanel x:Name="Sliders" />
-        <TextBlock Classes="group" Text="Owner" />
+        <TextBlock x:Name="OwnerTitle" Classes="group" Text="Owner" />
         <Grid ColumnDefinitions="*,90" ColumnSpacing="6">
           <TextBox x:Name="OwnerBox" MaxLength="16" ToolTip.Tip="Stands on the lift house" AutomationProperties.Name="Name of the owner" />
           <TextBox x:Name="ColorBox" Grid.Column="1" MaxLength="7" ToolTip.Tip="A colour such as #C8641E" AutomationProperties.Name="Colour of the owner" />
@@ -61,12 +79,12 @@
       <Border Padding="10,7">
         <Grid ColumnDefinitions="Auto,*,Auto">
           <ListBox x:Name="LookList" Classes="segments">
-            <ListBoxItem>Floor plan</ListBoxItem><ListBoxItem>Cut open</ListBoxItem><ListBoxItem>All storeys</ListBoxItem><ListBoxItem>Outside</ListBoxItem><ListBoxItem>Walk</ListBoxItem>
+            <ListBoxItem>Floor plan</ListBoxItem><ListBoxItem>Cut open</ListBoxItem><ListBoxItem>All storeys</ListBoxItem><ListBoxItem x:Name="OutsideItem">Outside</ListBoxItem><ListBoxItem>Walk</ListBoxItem>
           </ListBox>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
             <Button x:Name="TopButton" Content="From above" />
             <Button x:Name="ResetButton" Content="Reset view" />
-            <Button x:Name="RestartButton" Content="Start again" IsVisible="False" ToolTip.Tip="Back to the door of the lift house" />
+            <Button x:Name="RestartButton" Content="Start again" IsVisible="False" ToolTip.Tip="Back to where one comes in" />
             <CheckBox x:Name="PowerBox" Content="Power" IsVisible="False" />
           </StackPanel>
         </Grid>

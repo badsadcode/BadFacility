@@ -29,8 +29,8 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     public event Action<FrameStats>? Drawn;
     public event Action<string>? Failed;
-    /// <summary>What E does here, or null; where one is; and the last thing that happened.</summary>
-    public event Action<string?, string, string>? Walked;
+    /// <summary>What E does here, or null; where one is; the last thing that happened; and how deep one stands in water, or nothing.</summary>
+    public event Action<string?, string, string, string>? Walked;
 
     /// <summary>Storey, cut and so on; the camera is filled in here.</summary>
     public View Look { get; private set; } = new(1, 1, default, default);
@@ -62,12 +62,12 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         RequestNextFrameRendering();
     }
 
-    /// <summary>Back to the door of the lift house, with everything as somebody finds it.</summary>
+    /// <summary>Back to the door of the lift house or out of the boat, with everything as somebody finds it.</summary>
     public void Restart()
     {
         if (_facility is null) return;
         _visit = new Visit(_facility);
-        int into = _facility.Plan.Buildings[0].Door.Facing + 2 & 3;
+        int into = _facility.Plan.Sea is null ? _facility.Plan.Buildings[0].Door.Facing + 2 & 3 : Sea.Arrival(_facility.Plan).Facing;
         (_heading, _tilt) = (HeadingOf(Compass.Vector(into)), 0);
         RequestNextFrameRendering();
     }
@@ -166,6 +166,8 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     protected override void OnLostFocus(FocusChangedEventArgs e) { base.OnLostFocus(e); _keys.Clear(); }
 
+    private static string Wet(Visit v) => v.Depth(v.Room, v.Feet.Y) is > 0.05f and var deep ? $"{deep:0.0} m of water" : "";
+
     private void Tick()
     {
         var now = DateTime.UtcNow;
@@ -179,7 +181,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         var way = new Vector2(s, -c) * ahead + new Vector2(c, s) * side;
         visit.Step(new Wish(way, visit.OnLadder ? ahead : 0, _keys.Contains(Key.LeftShift), _keys.Contains(Key.C)), time);
         _eyes += (visit.Height - Eyes - _eyes) * MathF.Min(1, time * 10);
-        Walked?.Invoke(visit.OfferUp() is { } up ? $"{visit.Offer()} · Q: {up}" : visit.Offer(), visit.Room is { } r ? PlanDrawing.Words(r.Id) : "outside", visit.Said);
+        Walked?.Invoke(visit.OfferUp() is { } up ? $"{visit.Offer()} · Q: {up}" : visit.Offer(), visit.Room is { } r ? PlanDrawing.Words(r.Id) : "outside", visit.Said, Wet(visit));
         RequestNextFrameRendering();
     }
 

@@ -27,7 +27,7 @@ public sealed partial class Planner
         var rooms = Held();
         if (!rooms.Any(r => r.Job == _purpose.Round.Job)) { ReserveAtrium(); rooms = Held(); }
         // An atrium takes more storeys than the plain round hall, and its lock says how many.
-        List<(string Id, string Job, int Level, int Span)> Held() => [.. _purpose.Lockable(_recipe.Size, _recipe.Depth).Where(r => _locks.ContainsKey(r.Id)).Select(r => _locks[r.Id].Storeys > 0 ? r with { Span = _locks[r.Id].Storeys } : r)];
+        List<(string Id, string Job, int Level, int Span)> Held() => [.. _purpose.Lockable(_recipe).Where(r => _locks.ContainsKey(r.Id)).Select(r => _locks[r.Id].Storeys > 0 ? r with { Span = _locks[r.Id].Storeys } : r)];
         foreach (var r in rooms)
             for (int level = r.Level - r.Span + 1; level <= Math.Min(r.Level, _taken.Length - 1); level++)
                 for (int x = _locks[r.Id].X; x < _locks[r.Id].Bounds.X1; x++) for (int z = _locks[r.Id].Z; z < _locks[r.Id].Bounds.Z1; z++) _taken[level].Add((x, z));
@@ -96,7 +96,7 @@ public sealed partial class Planner
     /// </summary>
     private void SettleLocked()
     {
-        var here = _purpose.Lockable(_recipe.Size, _recipe.Depth).Where(r => r.Level == _level).ToDictionary(r => r.Id, r => r.Job);
+        var here = _purpose.Lockable(_recipe).Where(r => r.Level == _level).ToDictionary(r => r.Id, r => r.Job);
         foreach (var held in _locks.Values.Where(l => here.ContainsKey(l.Room))) Settle(NewRoom(here[held.Room], held.Room), held.Bounds, held.Corners);
         foreach (var kept in _between.Where(w => here.ContainsKey(w.Rooms[0])))
         {

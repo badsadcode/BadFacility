@@ -4,11 +4,13 @@ internal static class Shaders
 {
     public const string Vertex = """
         layout(location=0) in vec3 aPosition; layout(location=1) in vec3 aNormal; layout(location=2) in vec2 aUv; layout(location=3) in vec4 aColor;
-        uniform mat4 uViewProjection; uniform vec3 uMove; uniform vec3 uShift;
+        uniform mat4 uViewProjection; uniform vec3 uMove; uniform vec3 uShift; uniform vec2 uTurn;
         out vec3 vWorld; out vec3 vNormal; out vec2 vUv; out vec3 vColor;
         void main() {
             // Where it is in the station, and where it is in the picture. They differ when storeys are pulled apart.
-            vWorld = aPosition + uMove; vNormal = aNormal; vUv = aUv; vColor = aColor.rgb;
+            vec3 p = vec3(aPosition.x * uTurn.x + aPosition.z * uTurn.y, aPosition.y, aPosition.z * uTurn.x - aPosition.x * uTurn.y);
+            vNormal = vec3(aNormal.x * uTurn.x + aNormal.z * uTurn.y, aNormal.y, aNormal.z * uTurn.x - aNormal.x * uTurn.y);
+            vWorld = p + uMove; vUv = aUv; vColor = aColor.rgb;
             gl_Position = uViewProjection * vec4(vWorld + uShift, 1.0);
         }
         """;

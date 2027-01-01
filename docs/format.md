@@ -1,6 +1,6 @@
 # The files
 
-Seven files and a manifest, following Noor Interchange v0.4: glTF, metres, +Y up, right-handed. The origin is on the ground, in the middle of the lift shaft.
+Seven files and a manifest, following Noor Interchange v0.4: glTF, metres, +Y up, right-handed. The origin is on the ground, in the middle of the lift shaft. In a sunken station it is on the sea bed, in the middle of the dock building.
 `Exporter.cs` writes them, and `godot/check.gd` reads them the way a game would.
 
 | File | What |
@@ -29,7 +29,13 @@ Every setting has a default, so `{ "seed": 7 }` is a recipe. `badfacility help` 
 
 Both have a `state`. `held`: the station is planned around it. `new`: somebody has just locked it, so this station was made without it. `released`: somebody has just
 unlocked it, but this station was made with it. So the file always gives the station that was on the screen. With the next change that moves walls (`seed`, `purpose`, `size`, `depth`,
-`angles`, `loops`, `atrium`) the new ones count and the released ones go. In a file written by hand, leave `state` out.
+`angles`, `loops`, `atrium`, `prizeFloor`, `prizeWalk`) the new ones count and the released ones go. In a file written by hand, leave `state` out.
+
+`prizeFloor` (`first`, `deepest`, `any`) and `prizeWalk` (metres) came with 0.5. Without them a recipe gives the station it gave in 0.4.1.
+
+`site` came with 0.6: `underground`, or `sunken` for a station on the sea bed. Only a sunken one reads `dock` (`pool`, `collar`), `boat` (`width`, `length`, `height` in metres) and
+`water` (the share of buildings with water in them, 0 to 0.6). In turn it doesn't read `floorDepth` and `angles`, and it refuses locks, `prizeFloor`, `prizeWalk`, more than three
+floors, and one floor in size `small`.
 
 ## Nodes in the model
 
@@ -37,9 +43,10 @@ unlocked it, but this station was made with it. So the file always gives the sta
 | --- | --- |
 | `room_<id>` | The walls, floor and ceiling of a room. Pipes, lamps and stairs are nodes of their own |
 | `<part>-colonly` | Collision, below the part it belongs to. Godot makes static bodies from the name, others read `extras.noor.collision` |
-| with `extras.moves` | A moving part. `works` is the way it belongs to, `axis` its direction, `rest` where it stands in the file, `max` how far it goes. **Position = position in the file + axis × (wanted − rest).** The game moves it, collision included |
+| with `extras.moves` | A moving part. `works` is the way it belongs to, `axis` its direction, `rest` where it stands in the file, `max` how far it goes. **`kind` `slide`: position = position in the file + axis × (wanted − rest), in metres. `kind` `turn`: turn it about `axis`, through its own origin, by wanted − rest in radians** (right-handed). The game moves it, collision included |
 | with `extras.glows` | The bright part of a lamp or sign. Its lamp stands in `lamps` |
 | with `extras.prop` | An empty node where a prop belongs. There is no model |
+| `Dock`, `Water_<section>`, `Hide_<id>` | Only in a sunken station: empty nodes with `extras.badfacility`. See below |
 | `Marker_...` | Interchange markers: `entrance`, `spawn.player`, `door`, `passage` in pairs, `nav.link`, `light` |
 
 Emergency lamps that burn are real glTF lights. All others are `light` markers with a `state`: `off` waits for the generator, `on` burns from the start, as in a
@@ -49,7 +56,17 @@ A lift has a pair of `nav.link` for each two neighbouring stops. With two stops 
 on, counted from the top.
 
 **Missing in Interchange:** a marker for the place of a prop, and one for something to operate. BadFacility invents neither. Props are plain nodes with
-`extras.prop`, and switches, buttons and handles stand only in `facility.json`.
+`extras.prop`, and switches, buttons and handles stand only in `facility.json`. For a dock, standing water and a hiding place there is no marker either. So they are plain nodes too,
+and `extras.badfacility` says what they are with `kind`:
+
+| Node | Contents |
+| --- | --- |
+| `Dock` | `dock` (`pool`, `collar`) and `boat`, its size. The node stands in the middle of the docked boat and looks along it |
+| `Water_<section>` | Stands at the height of the water. `section`, and the `pump` that empties it. **There is no water in the model**, the game draws it |
+| `Hide_<id>` | `kind` `locker` or `niche`, and how many it `fits`. It looks into the room |
+
+A sunken station has `spawn.player` where one steps out of the boat, and two `entrance` markers: `dock_entrance` (`main`) and `escape_entrance` (`service`), the diver's lock.
+Its outside isn't built: seen from the sea, walls have no outer face.
 
 ## name.facility.json
 
@@ -71,13 +88,33 @@ Points on the floor plan are `[x, z]`, points in space `[x, y, z]`. Ids are uniq
 | `buildings`, `fixtures` | Outlines and heights, for maps and for cover. The `ring` of a round hall is its balcony, and its outline that of the whole hall. An atrium has one for each storey but the lowest. A `bridge` there is two bridges and the walk around the machine between them, and a `perch` the platform a ladder begins on |
 | `places` | Where props belong, in the words of `badprops slot`. `way` is the direction the prop faces |
 | `walk` | Name of the map, its levels, and the bodies it was made for |
-| `proof` | Every rule with its result |
+| `proof` | Every rule with its result. `mesh_prize` names the floor of the prize and the metres from the generator |
 
 A ride that has begun should be finished. The walk mode does that. A game that cuts the power while the car is between floors leaves people in the shaft.
 
+### Of a sunken station
+
+`"site": "sunken"`. **Height 0 is the sea bed**, and there is no `ground`. `badfacility plan` writes the same data from the plan alone, without lamps, places and walking map, and says `"model": false`.
+`floors` begins with the sea bed, then come the floors from the top down. What is not listed here means the same as above.
+
+| Key | Contents |
+| --- | --- |
+| `dock` | `kind`, `room`, `opening` (the pool, or the hatch in the wall), `clear` (to be kept free of rock), and `arrival`, where one stands after stepping out, and the docked `boat`: `at` is its middle, `facing` the direction it lies in, `size` its width, height and length |
+| `blocks` | The buildings: `theme` and `rooms` |
+| `buttresses` | Fins on the outside, from the sea bed up to the ceiling of the floor `upToFloor` |
+| `sections` | What fills with water as one. `rooms`; `ways` that lead out of it; `state` (`dry`, `part`, `flooded`); `water`, the height at the start, or `null`; `volume` in m³; `spill`, the lowest edge of its openings; `pump`, a control |
+| `sections.levels` | Pairs of height and volume below it, every half metre. Between two of them one may interpolate. What stands in the rooms is not taken off |
+| `airlocks` | `room`, and its two `doors`, the inner one first. They may never be open together |
+| `ways` of kind `bulkhead` | A pressure door. `turns` of its wheel, the `seconds` that takes, and how many metres away it is `heard` |
+| `ways` of kind `ladder` | Also `between`, the lower room first |
+| `windows` | `outline` of the glass in space, and `facing`, the direction one looks out. They are not among the `ways` |
+| `hides` | `kind` (`locker`, `niche`), `at` the foot of the wall, `facing` into the room, and how many it `fits` |
+| `controls` of kind `pump` | `works` is the section it empties. It needs the circuit `main` |
+| `rooms` | Also `section` |
+
 ## name.walk.bin
 
-Little-endian. Square number k has its **middle** at k × 0.5 m. The map was measured on the finished collision mesh, with every door open.
+Little-endian. Square number k has its **middle** at k × 0.5 m. The map was measured on the finished collision mesh, with every door open. In a sunken station the hatches to the sea are shut, broken doors stand as they are, and **water is left out**: a game has to check its depth itself.
 
 | Part | Contents |
 | --- | --- |

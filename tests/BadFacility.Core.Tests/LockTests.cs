@@ -72,7 +72,7 @@ public sealed class LockTests
     [Fact]
     public void Ways_between_locked_rooms_stay()
     {
-        var all = Purpose.Get(Start.Purpose).Lockable(Start.Size, Start.Depth).Select(r => r.Id).Where(id => Before.Rooms.Any(r => r.Id == id)).ToArray();
+        var all = Purpose.Get(Start.Purpose).Lockable(Start).Select(r => r.Id).Where(id => Before.Rooms.Any(r => r.Id == id)).ToArray();
         var recipe = Shuffled(Locking(all));
         Assert.NotEmpty(recipe.Ways);
         var plan = Planner.Make(recipe);

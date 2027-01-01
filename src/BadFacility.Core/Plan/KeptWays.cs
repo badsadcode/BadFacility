@@ -37,7 +37,7 @@ public sealed record KeptWays(string[] Rooms, KeptCorridor[] Corridors, KeptDoor
     /// <param name="locked">Whether a room is locked.</param>
     public static IEnumerable<KeptWays> In(Plan plan, Func<string, bool> locked)
     {
-        var lockable = Purpose.Get(plan.Recipe.Purpose).Lockable(plan.Recipe.Size, plan.Recipe.Depth).Select(r => r.Id).ToHashSet();
+        var lockable = Purpose.Get(plan.Recipe.Purpose).Lockable(plan.Recipe).Select(r => r.Id).ToHashSet();
         static KeptDoor Door(Way w, Func<Room, string> name) => new(w.Kind, name(w.A), name(w.B!), w.At.X, w.At.Y, w.Facing, w.Width, w.Height, w.State, w.Circuit);
 
         foreach (var w in plan.Ways)

@@ -18,6 +18,8 @@ public sealed class Soup
 
     public void Add(Solid s, Vector3 shift = default) { for (int i = 0; i < s.Points.Count; i += 3) Add(s.Points[i] + shift, s.Points[i + 1] + shift, s.Points[i + 2] + shift); }
 
+    public void Add(Solid s, Func<Vector3, Vector3> to) { for (int i = 0; i < s.Points.Count; i += 3) Add(to(s.Points[i]), to(s.Points[i + 1]), to(s.Points[i + 2])); }
+
     private void Add(Vector3 a, Vector3 b, Vector3 c)
     {
         var n = Vector3.Cross(b - a, c - a);

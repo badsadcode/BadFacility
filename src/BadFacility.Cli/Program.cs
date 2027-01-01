@@ -15,7 +15,7 @@ catch (Exception e) when (e is ArgumentException or FormatException or IOExcepti
 internal static class Commands
 {
     private const string Help = """
-        BadFacility makes underground stations with what stands above them.
+        BadFacility makes underground stations with what stands above them, and sunken ones from within.
 
           badfacility make    <recipe or seed> [out folder]   all files of one station
           badfacility plan    <recipe or seed> [file.svg]     only the floor plans, in a second
@@ -25,6 +25,8 @@ internal static class Commands
           badfacility help
 
         Settings that stand in for a recipe file, or change one:
+          --site NAME         underground, sunken: a complex of concrete buildings on the sea bed. It has
+                              no outside yet, so --look outside does not work for it
           --seed N            another station; rooms that the recipe locks stay
           --purpose NAME      laboratory, military, shelter, power_station
           --style NAME        industrial, bunker, clean
@@ -36,9 +38,17 @@ internal static class Commands
           --loops 0..1        ways round beyond the one that every station has (0.4)
           --angles 0..1       how often rooms and corridors leave the right angle (0.6)
           --atrium NAME       none, sometimes, always: a hall open through up to four storeys (sometimes)
+          --prize-floor NAME  first, deepest, any: where the locked room with the prize lies (first)
+          --prize-walk 0..150 at least so many metres on foot from the generator to the prize (0);
+                              up to 40 on the first floor, 90 on the second, 120 on the third
           --color #C8641E     colour of the owner
           --text STATION      what stands on the lift house
           --name NAME         name of the files
+
+        Only for sunken stations, which have 1 to 3 floors:
+          --dock NAME         pool, collar: a hole in the floor for the boat, or a hatch in the wall (pool)
+          --boat WxLxH        size of the boat in metres (4x12x4)
+          --water 0..0.6      share of the buildings with water in them (0.4)
 
         For the survey:
           --lock N            lock N rooms of each station, plan the rest anew, and look at that one
@@ -66,7 +76,7 @@ internal static class Commands
             string key = args[i][2..];
             options[key] = flags.Contains(key) ? "yes" : i + 1 < args.Length ? args[++i] : throw new ArgumentException($"--{key} needs a value.");
         }
-        string[] known = [.. flags, "purpose", "style", "condition", "depth", "floor-depth", "damage", "loops", "angles", "atrium", "color", "text", "name", "look", "storey", "cut", "seed", "lock", "room", "yaw", "pitch", "pixels", "size", "lod", "eye", "at"];
+        string[] known = [.. flags, "purpose", "style", "condition", "depth", "floor-depth", "damage", "loops", "angles", "atrium", "prize-floor", "prize-walk", "site", "dock", "boat", "water", "color", "text", "name", "look", "storey", "cut", "seed", "lock", "room", "yaw", "pitch", "pixels", "size", "lod", "eye", "at"];
         if (options.Keys.FirstOrDefault(k => !known.Contains(k)) is { } odd) throw new ArgumentException($"There is no --{odd}. Try: badfacility help");
         string Word(int i, string what) => i < words.Count ? words[i] : throw new ArgumentException($"Missing: {what}. Try: badfacility help");
         float Number(string key, float usual) => options.TryGetValue(key, out var v) ? float.TryParse(v, out float n) ? n : throw new ArgumentException($"--{key} needs a number.") : usual;
@@ -78,7 +88,8 @@ internal static class Commands
             {
                 Seed = !options.TryGetValue("seed", out var other) ? r.Seed : ulong.TryParse(other, out ulong s) ? s : throw new ArgumentException("--seed needs a whole number."),
                 Depth = (int)Number("depth", r.Depth), FloorDepth = Number("floor-depth", r.FloorDepth), Damage = Number("damage", r.Damage), Loops = Number("loops", r.Loops), Angles = Number("angles", r.Angles),
-                Size = options.GetValueOrDefault("size", r.Size), Atrium = options.GetValueOrDefault("atrium", r.Atrium),
+                Size = options.GetValueOrDefault("size", r.Size), Atrium = options.GetValueOrDefault("atrium", r.Atrium), PrizeFloor = options.GetValueOrDefault("prize-floor", r.PrizeFloor), PrizeWalk = Number("prize-walk", r.PrizeWalk),
+                Site = options.GetValueOrDefault("site", r.Site), Dock = options.GetValueOrDefault("dock", r.Dock), Water = Number("water", r.Water), Boat = options.TryGetValue("boat", out var boat) ? BoatOf(boat) : r.Boat,
                 Purpose = options.GetValueOrDefault("purpose", r.Purpose), Style = options.GetValueOrDefault("style", r.Style), Condition = options.GetValueOrDefault("condition", r.Condition),
                 OwnerColor = options.GetValueOrDefault("color", r.OwnerColor), OwnerText = options.GetValueOrDefault("text", r.OwnerText), Name = options.GetValueOrDefault("name", r.Name),
             }).After(r).Check();
@@ -104,6 +115,12 @@ internal static class Commands
                 var recipe = Order(Word(1, "a recipe or a seed"));
                 var plan = Planner.Make(recipe);
                 string file = words.Count > 2 ? words[2] : recipe.FileName + ".plan.svg";
+                // For a sunken station the data too. With the model come more of them.
+                if (recipe.Sunken)
+                {
+                    foreach (var (name, bytes) in SunkenData.Files(plan)) Write(name.EndsWith(".svg") ? file : Path.Combine(Path.GetDirectoryName(file) ?? "", name), bytes);
+                    return Report(plan.Checks);
+                }
                 Write(file, System.Text.Encoding.UTF8.GetBytes(new PlanDrawing(plan).ToSvg()));
                 return Report(plan.Checks);
             }
@@ -112,6 +129,12 @@ internal static class Commands
             case "picture": return Picture(Order(Word(1, "a recipe or a seed")), Word(2, "a file"), options, Number);
             default: throw new ArgumentException($"There is no command '{words[0]}'. Try: badfacility help");
         }
+    }
+
+    private static Boat BoatOf(string text)
+    {
+        var size = text.Split('x').Select(t => float.TryParse(t, out float n) ? n : 0).ToArray();
+        return size.Length == 3 ? new(size[0], size[1], size[2]) : throw new ArgumentException("--boat is written like 4x12x4: width, length and height.");
     }
 
     private static System.Numerics.Vector3 Point(string text)
@@ -151,13 +174,14 @@ internal static class Commands
                 if (locks > 0) (recipe, before) = WithLocks(recipe, locks);
                 double start = watch.Elapsed.TotalSeconds;
                 var f = Facility.Generate(recipe);
+                var (plan, checks) = (f.Plan, f.Checks);
                 longest = Math.Max(longest, watch.Elapsed.TotalSeconds - start);
-                if (before is not null) { var (n, of) = Kept(before, f.Plan); (kept, things) = (kept + n, things + of); }
-                foreach (var (why, n) in f.Plan.Rejected) rejected[why] = rejected.GetValueOrDefault(why) + n;
+                if (before is not null) { var (n, of) = Kept(before, plan); (kept, things) = (kept + n, things + of); }
+                foreach (var (why, n) in plan.Rejected) rejected[why] = rejected.GetValueOrDefault(why) + n;
                 // Rooms, not props: two seeds with the same rooms at the same places would be the same station.
-                shapes.Add(string.Join(' ', f.Plan.Rooms.Select(r => $"{r.Id}{r.Bounds}")));
-                if (f.Passed) continue;
-                foreach (var c in f.Checks.Where(c => !c.Passed)) Console.WriteLine($"seed {seed} FAILS {c.Id}: {c.Detail}");
+                shapes.Add(string.Join(' ', plan.Rooms.Select(r => $"{r.Id}{r.Bounds}")));
+                if (checks.All(c => c.Passed)) continue;
+                foreach (var c in checks.Where(c => !c.Passed)) Console.WriteLine($"seed {seed} FAILS {c.Id}: {c.Detail}");
             }
             catch (NoLayoutException e) { Console.WriteLine($"from seed {seed}: {e.Message}"); }
             bad++;
@@ -173,7 +197,7 @@ internal static class Commands
     private static (Recipe, Plan) WithLocks(Recipe recipe, int count)
     {
         var plan = Planner.Make(recipe);
-        var rooms = Purpose.Get(recipe.Purpose).Lockable(recipe.Size, recipe.Depth).Select(r => r.Id).Where(id => plan.Rooms.Any(r => r.Id == id)).ToList();
+        var rooms = Purpose.Get(recipe.Purpose).Lockable(recipe).Select(r => r.Id).Where(id => plan.Rooms.Any(r => r.Id == id)).ToList();
         Rng.For(recipe.Seed, "locks").Shuffle(rooms);
         var locked = rooms.Take(count).Aggregate(recipe, (r, id) => r.Lock(plan, id));
         return ((locked with { Seed = recipe.Seed + 1_000_000 }).After(locked).Check(), plan);
@@ -194,6 +218,7 @@ internal static class Commands
         if (size.Length != 2 || !int.TryParse(size[0], out int width) || !int.TryParse(size[1], out int height) || width is < 16 or > 8192 || height is < 16 or > 8192) throw new ArgumentException("--pixels is written like 1600x1000.");
         string wanted = options.ContainsKey("room") ? "inside" : options.GetValueOrDefault("look", "cutaway");
         if (!Enum.TryParse<Look>(wanted, true, out var look)) throw new ArgumentException("--look is cutaway, storeys, outside or inside.");
+        if (recipe.Sunken && look == Look.Outside) throw new ArgumentException("A sunken station has no outside yet. --look is cutaway, storeys or inside.");
         View view;
         if (look == Look.Inside)
         {

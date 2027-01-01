@@ -14,8 +14,10 @@ public enum WayKind
     Window,
     /// <summary>The doors of a lift at one of its stops.</summary>
     Landing,
-    /// <summary>From a building into the open.</summary>
+    /// <summary>From a building into the open. In a sunken station, a hatch into the sea or into the boat.</summary>
     Entrance,
+    /// <summary>A pressure door of a sunken station: one thick leaf, opened by turning a wheel, without power.</summary>
+    Bulkhead,
 }
 
 /// <summary>An opening in the wall between two rooms. B is null for the open air.</summary>
@@ -32,6 +34,11 @@ public sealed record Way(string Id, WayKind Kind, Room A, Room? B, Vector2 At, i
     public string? Circuit { get; init; }
     /// <summary>From this room it always opens by hand, so nobody gets locked in.</summary>
     public Room? Release { get; init; }
+    /// <summary>Only a pressure door and a hatch into the sea hang on hinges: on which side of the opening, -1 or 1 along Facing + 1, and the way the leaf swings.</summary>
+    public int Hinge { get; init; } = -1;
+    public int Swing { get; init; } = Facing;
+    /// <summary>Whether it is such a door: one thick leaf with a wheel, instead of two that slide.</summary>
+    public bool Heavy { get; init; }
 
     public float Bottom => A.Floor + Sill;
     public float Top => Bottom + Height;
@@ -40,7 +47,7 @@ public sealed record Way(string Id, WayKind Kind, Room A, Room? B, Vector2 At, i
     /// <summary>The storey one is on when walking through.</summary>
     public int Level => A.Level == 0 || B?.Level == 0 ? 0 : Kind == WayKind.Landing ? B!.Level : A.Level;
     public bool Walkable => Kind != WayKind.Window;
-    public bool HasLeaves => Kind is WayKind.Door or WayKind.Landing or WayKind.Entrance;
+    public bool HasLeaves => Kind is WayKind.Door or WayKind.Landing or WayKind.Entrance or WayKind.Bulkhead;
     public Room? Other(Room r) => r == A ? B : A;
     /// <summary>Where the opening meets the wall of a room.</summary>
     public Vector2 Face(Room r) => At + Compass.Flat(Facing) * (r == A ? -Thick / 2 : Thick / 2);
@@ -77,7 +84,7 @@ public sealed record Fixture(string Id, string Kind, Room Room, Area Foot, float
     /// <summary>How far a machine reaches from its middle, above the height of a man. A bridge may come this close.</summary>
     public float Core => Kind switch { "tank" => Foot.Width * 0.39f, "missile" => Foot.Width * 0.49f, "cistern" => Foot.Width / 2, _ => Foot.Width * 0.36f };
     /// <summary>What nobody can see past, or null.</summary>
-    public Area? Blocks => Machine ? Foot.Grow(-0.16f * Foot.Width) : Kind is "rack" or "pillar" or "turbine" ? Foot.Grow(-0.26f) : null;
+    public Area? Blocks => Machine ? Foot.Grow(-0.16f * Foot.Width) : Kind is "rack" or "pillar" or "turbine" or "screen" ? Foot.Grow(-0.26f) : null;
 }
 
 /// <summary>
@@ -113,6 +120,8 @@ public sealed class Plan(Recipe recipe)
     public List<Place> Places { get; } = [];
     public List<Building> Buildings { get; } = [];
     public GroundWork Ground { get; } = new([], [], []);
+    /// <summary>What only a station on the sea bed has: sections, airlocks, the dock. Null for one in the ground.</summary>
+    public Sea? Sea { get; internal init; }
     /// <summary>The proof on the drawing. A plan with a failure is never built.</summary>
     public List<Check> Checks { get; internal set; } = [];
     /// <summary>How many layouts were thrown away before this one, and why.</summary>
@@ -122,6 +131,10 @@ public sealed class Plan(Recipe recipe)
     public const float Sill = 0.15f;
     /// <summary>The first floor. The others lie Planner.Storey below each other.</summary>
     public float FloorBelow => -Recipe.FloorDepth;
+    /// <summary>The height of a storey: 1 is the first below the ground, or the highest of a sunken station.</summary>
+    public float FloorOf(int level) => Sea is null ? FloorBelow - (level - 1) * Planner.Storey : Rooms.First(r => r.Level == level).Floor;
+    /// <summary>From one floor to the next.</summary>
+    public float StoreyHeight => Sea is null ? Planner.Storey : Sea.FloorToFloor;
     /// <summary>The number of the lowest storey.</summary>
     public int Lowest => Rooms.Max(r => r.Level);
 
@@ -129,6 +142,8 @@ public sealed class Plan(Recipe recipe)
     public Fixture Fixture(string kind) => Fixtures.First(f => f.Kind == kind);
     /// <summary>Where the first ride down ends, whatever other stops the lift has.</summary>
     public Room Arrival => Room("lift_lobby");
+    /// <summary>The room with the prize, or null while its floor is not planned yet.</summary>
+    public Room? Prize => Rooms.FirstOrDefault(r => r.Roles.Contains("prize"));
     public Climb Lift => Climbs.First(c => c.Id == "lift_a");
     public Climb Ladder => Climbs.First(c => c.Id == "ladder_a");
     public IEnumerable<Way> WaysOf(Room r) => Ways.Where(w => w.A == r || w.B == r);
@@ -140,7 +155,7 @@ public sealed class Plan(Recipe recipe)
 /// <param name="Id">Short and fixed, so that the survey can count.</param>
 public sealed record Check(string Id, string Rule, bool Passed, string Detail);
 
-public sealed class NoLayoutException(ulong seed, IReadOnlyDictionary<string, int> why, int locks = 0) : Exception($"Seed {seed} found no layout{(locks > 0 ? $" around {locks} locked rooms. Try another seed or unlock one. What went wrong" : "")}: {string.Join(", ", why.OrderByDescending(w => w.Value).Take(4).Select(w => $"{w.Key} {w.Value}x"))}")
+public sealed class NoLayoutException(ulong seed, IReadOnlyDictionary<string, int> why, int locks = 0, float walk = 0) : Exception($"Seed {seed} found no layout{(walk > 0 ? $" with {walk:0} m to the prize. A deeper floor or a shorter walk makes it easier. Also" : "")}{(locks > 0 ? $" around {locks} locked rooms. Try another seed or unlock one. What went wrong" : "")}: {string.Join(", ", why.OrderByDescending(w => w.Value).Take(4).Select(w => $"{w.Key} {w.Value}x"))}")
 {
     public IReadOnlyDictionary<string, int> Why { get; } = why;
 }

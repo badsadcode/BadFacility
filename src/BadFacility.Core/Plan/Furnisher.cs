@@ -6,7 +6,7 @@ namespace BadFacility.Core;
 /// Leaves places for props, and stands what no other tool makes yet along the walls: laboratory benches, the control desk, server racks, cells.
 /// Openings stay free, and what stands in the middle of a room leaves a way around it.
 /// </summary>
-internal sealed class Furnisher
+internal sealed partial class Furnisher
 {
     /// <param name="Tag">cover: something to hide behind.</param>
     private sealed record Want(string Type, float Width, float Height, float Depth, int Most, string? Tag = null);
@@ -72,11 +72,13 @@ internal sealed class Furnisher
     /// <summary>In front of doors and vents nothing may stand, and nothing on the way to a button.</summary>
     private readonly Dictionary<Room, List<Area>> _ways = [];
 
-    public static void Fill(Plan plan) => _ = new Furnisher(plan);
+    public static void Fill(Plan plan) => _ = new Furnisher(plan, true);
 
-    private Furnisher(Plan plan)
+    private Furnisher(Plan plan, bool fill)
     {
         _plan = plan;
+        if (!fill) return;
+        if (plan.Sea is { } sea) { FillSunken(sea); return; }
         foreach (var r in plan.Rooms)
         {
             var ways = _ways[r] = [.. plan.WaysOf(r).Where(w => w.Walkable).Select(w => Area.Before(w.Face(r), w.Into(r), w.Width + 0.6f, r.Kind == RoomKind.Corridor ? 1.4f : 2.4f))];
@@ -124,9 +126,17 @@ internal sealed class Furnisher
         {
             var spot = Stays(w) ? (w.Foot, w.Facing) : Find(w.Thing, ways);
             // The leg of an L can be so narrow that two beds wall it off, and the foot of stairs lies between them and a wall.
-            if (spot is not { } s || (w.Thing.Closes || r.Corners.Any(c => c.Notch) || StairFeet(r).Any()) && !StaysOpen(r, s.Foot)) continue;
+            if (spot is not { } s || (w.Thing.Closes || r.Corners.Any(c => c.Notch) || StairFeet(r).Any() || _plan.Sea is not null) && !StaysOpen(r, s.Foot)) continue;
             if (!Stays(w)) r.Moved[w.Thing.Name] = Mark(s);
+            var (places, fixtures) = (_plan.Places.Count, _plan.Fixtures.Count);
             w.Thing.Make(s.Foot, s.Facing);
+            if (_round.Contains(r) && !SunkenProof.FitsThrough(_plan, r, SunkenProof.Stalker))
+            {
+                // What walks around in a sunken station no longer gets past, so this goes again.
+                _plan.Places.RemoveRange(places, _plan.Places.Count - places);
+                _plan.Fixtures.RemoveRange(fixtures, _plan.Fixtures.Count - fixtures);
+                continue;
+            }
             full.Add(w.Thing.Takes(s.Foot, s.Facing));
         }
         built.AddRange(full.Except(built).ToList());
@@ -135,7 +145,7 @@ internal sealed class Furnisher
     private IEnumerable<Thing> Furniture(Room r)
     {
         var rng = Rng.For(r.Dice, "furniture");
-        foreach (var want in ByJob.GetValueOrDefault(r.Job) ?? [])
+        foreach (var want in (_plan.Sea is null ? null : Sunken.GetValueOrDefault(r.Job)) ?? ByJob.GetValueOrDefault(r.Job) ?? [])
             for (int i = rng.Whole(want.Most > 1 ? 1 : 0, want.Most); i > 0; i--)
             {
                 string name = $"{want.Type} {i}";
@@ -208,8 +218,9 @@ internal sealed class Furnisher
     /// <summary>Whether one still gets from every opening of a room, and from the foot of its stairs, to every other with one more thing in it. Two cells in a corner can close a door off, and two beds the leg of an L.</summary>
     private bool StaysOpen(Room r, Area more)
     {
+        if (_plan.Sea is not null) return SunkenStaysOpen(r, more);
         const float body = 0.5f;
-        var things = _plan.Fixtures.Where(f => f.Room == r && f.Above == 0).Select(f => f.Foot).Concat(_plan.Places.Where(p => p.Room == r && p.Mount == "floor").Select(p => p.Foot)).Append(more).Select(a => a.Grow(body)).ToList();
+        var things = _plan.Fixtures.Where(f => f.Room == r && f.Above == 0).Select(f => f.Foot).Concat(_plan.Places.Where(p => p.Room == r && p.Mount == "floor").Select(p => p.Foot)).Concat(Solids(r)).Append(more).Select(a => a.Grow(body)).ToList();
         bool Free((int X, int Z) c)
         {
             Vector2 p = new(c.X * Compass.Square, c.Z * Compass.Square);

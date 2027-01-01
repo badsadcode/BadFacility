@@ -30,9 +30,9 @@ public static class Exporter
         var markers = new SortedDictionary<string, int>(StringComparer.Ordinal);
         for (int level = 0; level < 3; level++) files.Add((level == 0 ? name + ".glb" : $"{name}.lod{level}.glb", Model(f, level, markers)));
         files.Add((name + ".recipe.json", Text(f.Recipe.ToJson())));
-        files.Add((name + ".facility.json", Text(About(f))));
+        files.Add((name + ".facility.json", Text(f.Plan.Sea is null ? About(f) : SunkenData.About(f.Plan, f))));
         files.Add((name + ".walk.bin", f.Map.ToBytes()));
-        files.Add((name + ".plan.svg", Encoding.UTF8.GetBytes(new PlanDrawing(f.Plan).ToSvg())));
+        files.Add((name + ".plan.svg", Encoding.UTF8.GetBytes(Drawing.Of(f.Plan).ToSvg())));
         files.Add((name + ".noor.json", Text(Manifest(f, files, markers))));
         return files;
     }
@@ -92,12 +92,21 @@ public static class Exporter
         }
         foreach (var p in plan.Places) glb.Node("Place_" + p.Id, places, at: p.At, turn: Turn(p.Facing), extras: new() { ["prop"] = Prop(p) });
 
+        if (plan.Sea is not null)
+        {
+            SunkenMarks(plan, Mark);
+            // Noor Interchange has no marker for these yet, so they are plain nodes, like the places of props.
+            void Plain(string name, Vector3 at, int facing, JsonObject what) => glb.Node(name, marks, at: at, turn: Turn(facing), extras: new() { ["badfacility"] = what });
+            var sea = plan.Sea;
+            Plain("Dock", sea.Dock.At, sea.Dock.Facing, new() { ["kind"] = "dock", ["dock"] = sea.Dock.Kind, ["boat"] = Numbers(new(plan.Recipe.Boat.Width, plan.Recipe.Boat.Height, plan.Recipe.Boat.Length)) });
+            foreach (var s in sea.Sections.Where(s => s.Water is not null)) Plain("Water_" + s.Id, Geo.Flat(s.Rooms[0].Middle, s.Water!.Value), 1, new() { ["kind"] = "water", ["section"] = s.Id, ["pump"] = s.Pump?.Id });
+            foreach (var h in sea.Hides) Plain("Hide_" + h.Id, Geo.Flat(h.At, h.Room.Floor), h.Facing, new() { ["kind"] = h.Kind, ["id"] = h.Id, ["fits"] = h.Fits });
+        }
         foreach (var b in plan.Buildings) Mark("entrance", b.Id + "_entrance", Geo.Flat(b.Door.At + Compass.Flat(b.Door.Facing) * 0.5f, Plan.Sill), b.Door.Facing, new() { ["kind"] = b.Id == "lift_house" ? "main" : "service" });
-        var arrival = plan.Buildings.First(b => b.Id == "lift_house").Door;
-        Mark("spawn.player", "start", Geo.Flat(arrival.At + Compass.Flat(arrival.Facing) * 3, 0), arrival.Facing + 2 & 3, []);
+        if (plan.Buildings.FirstOrDefault(b => b.Id == "lift_house")?.Door is { } arrival) Mark("spawn.player", "start", Geo.Flat(arrival.At + Compass.Flat(arrival.Facing) * 3, 0), arrival.Facing + 2 & 3, []);
         foreach (var w in plan.Ways.Where(w => w.HasLeaves))
         {
-            var door = new JsonObject { ["width"] = Short(w.Width), ["height"] = Short(w.Height), ["opens"] = "slide" };
+            var door = new JsonObject { ["width"] = Short(w.Width), ["height"] = Short(w.Height), ["opens"] = w.Heavy ? "turn" : "slide" };
             if (w.Circuit is { } c) door["locked_by"] = c;
             Mark("door", w.Id, Geo.Flat(w.At, w.Bottom), w.Facing, door, new() { ["state"] = w.State });
         }
@@ -119,6 +128,17 @@ public static class Exporter
             markers[marker] = markers.GetValueOrDefault(marker) + 1;
             glb.Node($"Marker_{string.Concat(marker.Split('.').Select(s => char.ToUpperInvariant(s[0]) + s[1..]))}_{id}", parent ?? marks, at: at, turn: Turn(facing), extras: new() { ["noor"] = noor });
         }
+    }
+
+    /// <summary>What only a sunken station marks: where one steps out of the boat, and the two ways into the station.</summary>
+    private static void SunkenMarks(Plan plan, Action<string, string, Vector3, int, JsonObject, JsonObject?, int?> mark)
+    {
+        var sea = plan.Sea!;
+        var (at, facing) = Sea.Arrival(plan);
+        mark("spawn.player", "start", at, facing, [], null, null);
+        foreach (var (id, room, kind) in new[] { ("dock_entrance", sea.Dock.Room, "main"), ("escape_entrance", sea.Escape, "service") })
+            if (plan.WaysOf(room).FirstOrDefault(w => w.B is null && w.Kind == WayKind.Entrance) is { } w) mark("entrance", id, Geo.Flat(w.Face(room), w.Bottom), w.Facing, new() { ["kind"] = kind }, null, null);
+            else mark("entrance", id, Geo.Flat(sea.Dock.Opening.Middle, room.Floor), sea.Dock.Facing, new() { ["kind"] = kind }, null, null);
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Material, int), Lazy<byte[][]>> Painted = new();
@@ -157,8 +177,8 @@ public static class Exporter
     }
 
     private static JsonObject Noor(JsonObject with) { var o = new JsonObject { ["v"] = 1 }; foreach (var (k, v) in with.ToList()) { with.Remove(k); o[k] = v; } return new() { ["noor"] = o }; }
-    private static JsonObject Moves(Move m) => new() { ["kind"] = "slide", ["axis"] = Numbers(m.Axis), ["max"] = Short(m.Max), ["rest"] = Short(m.Rest), ["works"] = m.Works };
-    private static JsonObject Prop(Place p) => new() { ["type"] = p.Type, ["size"] = Numbers(p.Size), ["mount"] = p.Mount, ["tags"] = Words(p.Tags), ["seed"] = p.Seed };
+    private static JsonObject Moves(Move m) => new() { ["kind"] = m.Turns ? "turn" : "slide", ["axis"] = Numbers(m.Axis), ["max"] = Short(m.Max), ["rest"] = Short(m.Rest), ["works"] = m.Works };
+    internal static JsonObject Prop(Place p) => new() { ["type"] = p.Type, ["size"] = Numbers(p.Size), ["mount"] = p.Mount, ["tags"] = Words(p.Tags), ["seed"] = p.Seed };
 
     // ---------------------------------------------------------------- the plan as data
 
@@ -204,20 +224,24 @@ public static class Exporter
             })]),
             ["circuits"] = List(plan.Circuits, c => new JsonObject { ["id"] = c.Id, ["source"] = c.Source, ["on"] = c.OnAtStart, ["feeds"] = Words(c.Feeds) }),
             ["controls"] = List(plan.Controls, c => new JsonObject { ["id"] = c.Id, ["kind"] = c.Kind, ["works"] = c.Works, ["at"] = Numbers(c.At), ["facing"] = Numbers(Compass.Vector(c.Facing)) }),
-            ["lamps"] = List(f.Lamps, l => new JsonObject { ["id"] = l.Id, ["room"] = l.Room.Id, ["node"] = f.Parts.First(p => p.Lamp == l).Name, ["at"] = Numbers(l.At), ["state"] = l.State, ["circuit"] = l.Circuit, ["color"] = l.Color, ["candela"] = l.Candela, ["range"] = l.Range }),
+            ["lamps"] = Lamps(f),
             ["signs"] = List(plan.Signs, s => new JsonObject { ["below"] = s.Below, ["above"] = s.Above, ["kind"] = s.Kind }),
             ["buildings"] = List(plan.Buildings, b => new JsonObject { ["id"] = b.Id, ["outline"] = Outline(b.Outer), ["roof"] = Short(b.Roof), ["door"] = b.Door.Id }),
             ["fixtures"] = List(plan.Fixtures, x => new JsonObject { ["id"] = x.Id, ["kind"] = x.Kind, ["room"] = x.Room.Id, ["outline"] = Outline(x.Foot), ["bottom"] = Short(x.Room.Floor + x.Above), ["height"] = Short(x.Height) }),
             ["places"] = List(plan.Places, p => new JsonObject { ["id"] = p.Id, ["room"] = p.Room.Id, ["at"] = Numbers(p.At), ["way"] = Numbers(Compass.Vector(p.Facing)), ["prop"] = Prop(p) }),
-            ["walk"] = new JsonObject
-            {
-                ["file"] = r.FileName + ".walk.bin", ["square"] = Compass.Square,
-                ["levels"] = Words(f.Map.Levels.Select(l => l.Name)),
-                ["bodies"] = List(r.Enemies.Prepend(r.Person), b => new JsonObject { ["name"] = b.Name, ["width"] = Short(b.Width), ["height"] = Short(b.Height), ["crouched"] = Short(b.Crouched) }),
-            },
+            ["walk"] = Walk(f),
             ["proof"] = List(f.Checks, c => new JsonObject { ["id"] = c.Id, ["rule"] = c.Rule, ["passed"] = c.Passed, ["detail"] = c.Detail }),
         };
     }
+
+    internal static JsonArray Lamps(Facility f) => new([.. f.Lamps.Select(l => (JsonNode)new JsonObject { ["id"] = l.Id, ["room"] = l.Room.Id, ["node"] = f.Parts.First(p => p.Lamp == l).Name, ["at"] = Numbers(l.At), ["state"] = l.State, ["circuit"] = l.Circuit, ["color"] = l.Color, ["candela"] = l.Candela, ["range"] = l.Range })]);
+
+    internal static JsonObject Walk(Facility f) => new()
+    {
+        ["file"] = f.Recipe.FileName + ".walk.bin", ["square"] = Compass.Square,
+        ["levels"] = Words(f.Map.Levels.Select(l => l.Name)),
+        ["bodies"] = new JsonArray([.. f.Recipe.Enemies.Prepend(f.Recipe.Person).Select(b => (JsonNode)new JsonObject { ["name"] = b.Name, ["width"] = Short(b.Width), ["height"] = Short(b.Height), ["crouched"] = Short(b.Crouched) })]),
+    };
 
     // ---------------------------------------------------------------- the manifest
 
@@ -251,7 +275,7 @@ public static class Exporter
             ["lods"] = new JsonArray([.. Enumerable.Range(0, 3).Select(l => (JsonNode)new JsonObject { ["level"] = l, ["triangles"] = f.Parts.Sum(p => p.Triangles(l)) })]),
             ["collision"] = "mesh",
             ["markers"] = new JsonObject(markers.Select(m => KeyValuePair.Create(m.Key, (JsonNode?)m.Value))),
-            ["tags"] = Words(["underground", r.Purpose, r.Style, r.Condition]),
+            ["tags"] = Words([r.Sunken ? "underwater" : "underground", r.Purpose, r.Style, r.Condition]),
             ["validation"] = new JsonObject { ["gltf_validator"] = "not_run" },
             ["badfacility"] = new JsonObject { ["data"] = r.FileName + ".facility.json", ["walk"] = r.FileName + ".walk.bin", ["plan"] = r.FileName + ".plan.svg", ["rooms"] = f.Plan.Rooms.Count, ["storeys"] = f.Plan.Lowest, ["passed"] = f.Passed, ["nodeDistances"] = new JsonArray(16, 34) },
         };
@@ -268,11 +292,11 @@ public static class Exporter
         return new(hash.AsSpan(0, 16), bigEndian: true);
     }
 
-    private static byte[] Text(JsonNode node) => Text(node.ToJsonString(Tidy) + "\n");
-    private static byte[] Text(string text) => Encoding.UTF8.GetBytes(text);
-    private static JsonArray Words(IEnumerable<string> words) => new([.. words.Select(w => (JsonNode)w)]);
-    private static JsonArray Outline(Area a) => new(new JsonArray(Short(a.X0), Short(a.Z0)), new JsonArray(Short(a.X1), Short(a.Z0)), new JsonArray(Short(a.X1), Short(a.Z1)), new JsonArray(Short(a.X0), Short(a.Z1)));
-    private static JsonArray Pair(Vector2 v) => new(Short(v.X), Short(v.Y));
-    private static JsonArray Numbers(Vector3 v) => new(Short(v.X), Short(v.Y), Short(v.Z));
-    private static decimal Short(float v) => Math.Round((decimal)v, 3);
+    internal static byte[] Text(JsonNode node) => Text(node.ToJsonString(Tidy) + "\n");
+    internal static byte[] Text(string text) => Encoding.UTF8.GetBytes(text);
+    internal static JsonArray Words(IEnumerable<string> words) => new([.. words.Select(w => (JsonNode)w)]);
+    internal static JsonArray Outline(Area a) => new(new JsonArray(Short(a.X0), Short(a.Z0)), new JsonArray(Short(a.X1), Short(a.Z0)), new JsonArray(Short(a.X1), Short(a.Z1)), new JsonArray(Short(a.X0), Short(a.Z1)));
+    internal static JsonArray Pair(Vector2 v) => new(Short(v.X), Short(v.Y));
+    internal static JsonArray Numbers(Vector3 v) => new(Short(v.X), Short(v.Y), Short(v.Z));
+    internal static decimal Short(float v) => Math.Round((decimal)v, 3);
 }

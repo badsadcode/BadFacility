@@ -18,6 +18,8 @@ public sealed partial class MainWindow : Window
     private readonly EditorSession _session = new();
     private readonly Dictionary<string, TextBlock> _facts = [];
     private readonly List<Action> _refresh = [];
+    /// <summary>Settings that mean something only for one of the two kinds of station: true for the sunken one.</summary>
+    private readonly List<(Avalonia.Controls.Control Row, bool Sunken)> _only = [];
     /// <summary>Waits until a slider rests, because each station takes a second or more.</summary>
     private readonly DispatcherTimer _rest = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private Action? _resting;
@@ -44,8 +46,10 @@ public sealed partial class MainWindow : Window
             KeyUp += (_, e) => View.Release(e);
         }
         _rest.Tick += (_, _) => { _rest.Stop(); _resting?.Invoke(); };
-        AddSlider("Depth of the first floor", "m", 12, 15, 0.5, r => r.FloorDepth, (r, v) => r with { FloorDepth = v }, "From the ground to the first floor");
-        AddSlider("Odd angles", "", 0, 1, 0.05, r => r.Angles, (r, v) => r with { Angles = v }, "How often rooms become octagons and corridors run diagonally");
+        AddSlider("Walk to the prize", "m", 0, Recipe.LongestPrizeWalk, 5, r => r.PrizeWalk, (r, v) => r with { PrizeWalk = v }, "At least so far on foot from the generator. Up to 40 m on the first floor, then 90, 120 and 150 m", false);
+        AddSlider("Depth of the first floor", "m", 12, 15, 0.5, r => r.FloorDepth, (r, v) => r with { FloorDepth = v }, "From the ground to the first floor", false);
+        AddSlider("Odd angles", "", 0, 1, 0.05, r => r.Angles, (r, v) => r with { Angles = v }, "How often rooms become octagons and corridors run diagonally", false);
+        AddSlider("Under water", "", 0, 0.6, 0.05, r => r.Water, (r, v) => r with { Water = v }, "How many of the buildings have water in them when one arrives", true);
         AddSlider("Ways round", "", 0, 1, 0.05, r => r.Loops, (r, v) => r with { Loops = v }, "How likely corridors are beyond the ones that every station needs");
         AddSlider("Damage", "", 0, 1, 0.05, r => r.Damage, (r, v) => r with { Damage = v }, "Broken lamps, dirt and rubble");
         foreach (string fact in new[] { "Rooms", "Floor area", "Doors", "Places for props", "Lamps that burn", "Walk through it", "Triangles", "Drawn now" }) AddFact(fact);
@@ -53,8 +57,14 @@ public sealed partial class MainWindow : Window
         NameBox.TextChanged += (_, _) => { if (!_updating) _session.Edit("name", r => r with { Name = NameBox.Text ?? "" }); };
         SeedBox.ValueChanged += (_, e) => { if (!_updating && e.NewValue is { } v) Later(() => _session.Edit("seed", r => r with { Seed = (ulong)v })); };
         DepthList.ItemsSource = Enumerable.Range(1, Recipe.MostDepth).ToList();
+        _only.AddRange([(SeaPanel, true), (GroundPanel, false), (LocksPanel, false)]);
+        SiteList.SelectionChanged += (_, _) => { if (!_updating && SiteList.SelectedIndex >= 0) _session.ChooseSite(Recipe.Sites[SiteList.SelectedIndex]); };
+        DockList.SelectionChanged += (_, _) => { if (!_updating && DockList.SelectedIndex >= 0) _session.Edit("dock", r => r with { Dock = Recipe.Docks[DockList.SelectedIndex] }); };
+        foreach (var box in new[] { BoatWidth, BoatLength, BoatHeight })
+            box.ValueChanged += (_, _) => { if (!_updating && BoatWidth.Value is { } w && BoatLength.Value is { } l && BoatHeight.Value is { } h) Later(() => _session.Edit("boat", r => r with { Boat = new((float)w, (float)l, (float)h) })); };
         SizeList.SelectionChanged += (_, _) => { if (!_updating && SizeList.SelectedIndex >= 0) _session.Edit("size", r => r with { Size = Recipe.Sizes[SizeList.SelectedIndex] }); };
         AtriumList.SelectionChanged += (_, _) => { if (!_updating && AtriumList.SelectedIndex >= 0) _session.Edit("atrium", r => r with { Atrium = Recipe.Atriums[AtriumList.SelectedIndex] }); };
+        PrizeList.SelectionChanged += (_, _) => { if (!_updating && PrizeList.SelectedIndex >= 0) _session.Edit("prize", r => r with { PrizeFloor = Recipe.PrizeFloors[PrizeList.SelectedIndex] }); };
         DepthList.SelectionChanged += (_, _) => { if (!_updating && DepthList.SelectedIndex >= 0) _session.Edit("depth", r => r with { Depth = DepthList.SelectedIndex + 1 }); };
         PurposeBox.ItemsSource = Purpose.All.Select(p => PlanDrawing.Words(p.Id)).ToList();
         StyleBox.ItemsSource = Core.Style.All.Select(PlanDrawing.Words).ToList();
@@ -119,17 +129,23 @@ public sealed partial class MainWindow : Window
         ResetButton.IsVisible = !walk;
         RestartButton.IsVisible = PowerBox.IsVisible = PlaceText.IsVisible = walk;
         if (!walk) OfferBox.IsVisible = SaidBox.IsVisible = false;
-        HintText.Text = plan ? "Click a room to lock it · double-click to stand in it · drag to move · wheel to zoom"
-            : walk ? "W A S D to walk · drag to look · E to use · Q to ride up · Shift to run · C to crouch · on a ladder W and S climb"
-            : "Drag to turn · right-drag to move · wheel to zoom · double-click to reset";
+        ShowHint();
         if (!plan) Take();
     }
 
-    private void ShowWalk(string? offer, string place, string said)
+    private void ShowHint()
+    {
+        bool plan = LookList.SelectedIndex == 0, walk = LookList.SelectedIndex == 4;
+        HintText.Text = plan ? (_session.Recipe.Sunken ? "Click a room to see what it is" : "Click a room to lock it") + " · double-click to stand in it · drag to move · wheel to zoom"
+            : walk ? $"W A S D to walk · drag to look · E to use {(_session.Recipe.Sunken ? "" : "· Q to ride up ")}· Shift to run · C to crouch · on a ladder W and S climb"
+            : "Drag to turn · right-drag to move · wheel to zoom · double-click to reset";
+    }
+
+    private void ShowWalk(string? offer, string place, string said, string wet)
     {
         OfferBox.IsVisible = offer is not null;
         OfferText.Text = offer is null ? "" : "E: " + offer;
-        PlaceText.Text = place;
+        PlaceText.Text = wet == "" ? place : $"{place} · {wet}";
         if (said != SaidText.Text) (SaidText.Text, _saidAt) = (said, DateTime.UtcNow);
         SaidBox.IsVisible = said != "" && DateTime.UtcNow - _saidAt < TimeSpan.FromSeconds(9);
         _updating = true;
@@ -137,13 +153,15 @@ public sealed partial class MainWindow : Window
         _updating = false;
     }
 
-    private void AddSlider(string label, string unit, double min, double max, double step, Func<Recipe, float> get, Func<Recipe, float, Recipe> set, string about)
+    private void AddSlider(string label, string unit, double min, double max, double step, Func<Recipe, float> get, Func<Recipe, float, Recipe> set, string about, bool? sunken = null)
     {
         var value = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         var slider = new Slider { Minimum = min, Maximum = max, TickFrequency = step, IsSnapToTickEnabled = true };
         AutomationProperties.SetName(slider, label);
         ToolTip.SetTip(slider, about);
-        Sliders.Children.Add(new Grid { Children = { new TextBlock { Text = label, Margin = new Thickness(0, 14, 0, 0) }, value } });
+        var title = new Grid { Children = { new TextBlock { Text = label, Margin = new Thickness(0, 14, 0, 0) }, value } };
+        if (sunken is { } only) { _only.Add((title, only)); _only.Add((slider, only)); }
+        Sliders.Children.Add(title);
         Sliders.Children.Add(slider);
         string Text(double v) => unit == "m" ? $"{v:0.0} m" : $"{v * 100:0} %";
         slider.ValueChanged += (_, e) =>
@@ -171,10 +189,24 @@ public sealed partial class MainWindow : Window
         var r = _session.Recipe;
         if (NameBox.Text != r.Name) NameBox.Text = r.Name;
         SeedBox.Value = r.Seed;
+        bool sunken = r.Sunken;
+        SiteList.SelectedIndex = Array.IndexOf(Recipe.Sites, r.Site);
+        DockList.SelectedIndex = Array.IndexOf(Recipe.Docks, r.Dock);
+        (BoatWidth.Value, BoatLength.Value, BoatHeight.Value) = ((decimal)r.Boat.Width, (decimal)r.Boat.Length, (decimal)r.Boat.Height);
+        foreach (var (row, only) in _only) row.IsVisible = only == sunken;
+        OutsideItem.IsEnabled = !sunken;
+        ShowHint();
+        if (sunken && LookList.SelectedIndex == 3) LookList.SelectedIndex = 1;
+        DepthTitle.Text = sunken ? "Floors" : "Storeys below ground";
+        DepthAbout.Text = sunken ? "Each building has one floor or more. The passages between them lie on the floor of the dock." : "Below the first lie big staircases, open halls, racks and one round hall. Large and deep stations take much longer to plan.";
+        int most = sunken ? Recipe.MostSunkenDepth : Recipe.MostDepth;
+        if (DepthList.ItemCount != most) DepthList.ItemsSource = Enumerable.Range(1, most).ToList();
         SizeList.SelectedIndex = Array.IndexOf(Recipe.Sizes, r.Size);
         AtriumList.SelectedIndex = Array.IndexOf(Recipe.Atriums, r.Atrium);
         // It needs two storeys.
         AtriumList.IsEnabled = r.Depth > 1;
+        PrizeList.SelectedIndex = Array.IndexOf(Recipe.PrizeFloors, r.PrizeFloor);
+        PrizeList.IsEnabled = r.Depth > 1;
         DepthList.SelectedIndex = r.Depth - 1;
         PurposeBox.SelectedIndex = Array.FindIndex(Purpose.All, p => p.Id == r.Purpose);
         PurposeText.Text = Purpose.Get(r.Purpose).About + ".";
@@ -202,7 +234,7 @@ public sealed partial class MainWindow : Window
         return PlanDrawing.Words(string.Join('_', parts)) + letter + floor;
     }
 
-    private bool CanLock(Room room) => Purpose.Get(_session.Recipe.Purpose).Lockable(_session.Recipe.Size, _session.Recipe.Depth).Any(r => r.Id == room.Id);
+    private bool CanLock(Room room) => !_session.Recipe.Sunken && Purpose.Get(_session.Recipe.Purpose).Lockable(_session.Recipe).Any(r => r.Id == room.Id);
 
     private void ToggleLock() { if (Plan.IsVisible && Plan.Picked is { } room && CanLock(room)) _session.ToggleLock(room.Id); }
 
@@ -234,7 +266,9 @@ public sealed partial class MainWindow : Window
         if (room is null) return;
         bool can = CanLock(room), locked = _session.Recipe.Keeps(room.Id);
         RoomText.Text = NameOf(room.Id);
-        RoomAbout.Text = !can ? "Shafts, stairs, corridors and buildings cannot be locked: they join the rooms, so they change with them. A corridor stays by itself when all its rooms are locked."
+        RoomAbout.Text = room is { } at && _session.Facility?.Plan.Sea is { } sea && sea.Sections.FirstOrDefault(s => s.Rooms.Contains(at)) is { } section
+            ? $"{room.Size:0} m², {room.Height:0.#} m high. {(section.DepthIn(room) is > 0 and var deep ? $"{deep:0.0} m of water, until the pump of {NameOf(section.Id).ToLowerInvariant()} has run." : "Dry.")}"
+            : !can ? "Shafts, stairs, corridors and buildings cannot be locked: they join the rooms, so they change with them. A corridor stays by itself when all its rooms are locked."
             : room.Job == "control_room" && !locked ? "Locks the generator hall too, because the window looks into it."
             : room.Job == "generator_hall" && _session.Recipe.Keeps("control_room") ? "Unlocks the control room too, because its window looks in here."
             : $"{room.Size:0} m², {room.Height:0.#} m high";

@@ -20,7 +20,7 @@ public sealed unsafe class FacilityRenderer : IDisposable
     private sealed record Gpu(uint Vao, uint Lines, uint[] Buffers, int Count);
     private sealed record Pictures(uint Color, uint Normal, uint Orm);
     /// <param name="Between">What lies lower or higher than this is cut off.</param>
-    private sealed record Draw(Gpu Mesh, Vector3 Move, Vector3 Shift, Vector2 Between, int Mode, Material? Material, Room? Room);
+    private sealed record Draw(Gpu Mesh, Vector3 Move, Vector3 Shift, Vector2 Between, int Mode, Material? Material, Room? Room, float Turn = 0);
 
     private readonly GL _gl;
     private readonly bool _es;
@@ -31,7 +31,9 @@ public sealed unsafe class FacilityRenderer : IDisposable
     private readonly Dictionary<Room, MeshBuilder> _standIns = [];
     private readonly Dictionary<(int, float), Gpu> _rock = [];
     private readonly Dictionary<Part, Gpu> _solids = [];
+    private readonly Dictionary<Room, Gpu> _water = [];
     private Gpu? _ground;
+    private (MeshBuilder Mesh, Room Room)? _boat;
     private Facility? _facility;
     private uint _msaa, _msaaColor, _msaaDepth;
     private (int, int) _size;
@@ -50,6 +52,8 @@ public sealed unsafe class FacilityRenderer : IDisposable
         Forget();
         _facility = f;
         foreach (var r in f.Plan.Rooms) if (StandIns.Of(f.Plan, r) is { } b) _standIns[r] = b;
+        // On the sea bed there is no ground to see, and a boat lies in the dock.
+        if (f.Plan.Sea is { } sea) { _boat = (StandIns.Boat(f.Plan), sea.Dock.Room); return; }
         var ground = Facility.GroundOf(f.Plan, 90);
         uint grass = Vertex.Pack(Geo.Linear(0x6C7358));
         _ground = Create([.. ground.Points.Select(p => new Vertex(p, Vector3.UnitY, default, grass))], [.. Enumerable.Range(0, ground.Points.Count)]);
@@ -63,19 +67,23 @@ public sealed unsafe class FacilityRenderer : IDisposable
         int triangles = 0, parts = 0;
         var everywhere = new Vector2(-1e6f, 1e6f);
         var here = v.Look == Look.Inside ? v.Visit?.RoomAt(v.Eye - Vector3.UnitY * 1.2f) : null;
-        bool open = v.Look == Look.Outside || v.Look == Look.Inside && (here is null || here.Level == 0);
+        var sea = f.Plan.Sea;
+        if (sea is not null && v.Look == Look.Outside) v = v with { Look = Look.Cutaway }; // it has no outside yet
+        bool open = sea is null && (v.Look == Look.Outside || v.Look == Look.Inside && (here is null || here.Level == 0));
 
         void AddPart(Part part, Vector3 shift, Vector2 between, int level)
         {
             var at = v.Visit?.Where(part) ?? part.At;
+            float turn = v.Visit?.TurnOf(part) ?? 0;
             if (part.Lamp is { } lamp && v.Look == Look.Inside && !Burns(lamp, v)) return;
             foreach (var (material, shape) in part.Levels[level].Shapes)
-                draws.Add(new(MeshOf(shape), at, shift, between, v.Mode == ViewMode.Clay ? 2 : material == Material.Glow ? 4 : material == Material.Glass ? 3 : 0, material, part.Room));
+                draws.Add(new(MeshOf(shape), at, shift, between, v.Mode == ViewMode.Clay ? 2 : material == Material.Glow ? 4 : material == Material.Glass ? 3 : 0, material, part.Room, turn));
             triangles += part.Triangles(level);
             parts++;
         }
         void AddStandIns(Room r, Vector3 shift, Vector2 between)
         {
+            if (v.StandIns && _boat is { } boat && boat.Room == r) foreach (var (material, shape) in boat.Mesh.Shapes) draws.Add(new(MeshOf(shape), default, shift, between, v.Mode == ViewMode.Clay ? 2 : 0, material, r));
             if (v.StandIns && _standIns.TryGetValue(r, out var b)) foreach (var (material, shape) in b.Shapes) draws.Add(new(MeshOf(shape), default, shift, between, v.Mode == ViewMode.Clay ? 2 : 0, material, r));
         }
 
@@ -103,15 +111,29 @@ public sealed unsafe class FacilityRenderer : IDisposable
             foreach (var r in f.Plan.Rooms) if (here is null || here.Sees.Contains(r.Index)) AddStandIns(r, default, everywhere);
             if (open) draws.Add(new(_ground!, default, default, everywhere, 3, null, null));
         }
-        var solids = new List<(Gpu, Vector3)>();
-        if (v.Collision) foreach (var part in f.Parts.Where(p => p.Solid.Count > 0 && (v.Look == Look.Outside ? p.Room is null : p.Room is { } r && (v.Look == Look.Inside ? here is null || here.Sees.Contains(r.Index) : r.Reaches(v.Storey))))) solids.Add((SolidOf(part), v.Visit?.Where(part) ?? part.At));
+        // Water is drawn last, because one sees through it. The exported model has none: a game makes its own.
+        var water = new List<Draw>();
+        void AddWater(Room r, Vector3 shift, float cut)
+        {
+            if (sea is null) return;
+            if (sea.Dock.Kind == "pool" && sea.Dock.Room == r) water.Add(new(PoolOf(sea), new(0, r.Floor - 0.5f, 0), shift, everywhere, 3, null, r));
+            var section = sea.Of(r);
+            if ((v.Visit is { } visit ? visit.LevelOf(section) : section.Water) is not { } level || level <= r.Floor) return;
+            level = MathF.Min(level, cut);
+            if (level < r.Ceiling) water.Add(new(WaterOf(r), new(0, level, 0), shift, everywhere, 3, null, r));
+        }
+        if (v.Look is Look.Cutaway or Look.Storeys)
+            for (int storey = 1; storey <= f.Plan.Lowest; storey++) { if (v.Look == Look.Storeys || storey == v.Storey) foreach (var r in f.Plan.Rooms.Where(r => r.Reaches(storey))) AddWater(r, v.Look == Look.Storeys ? View.Beside(f.Plan, storey) : default, View.FloorOf(f.Plan, storey) + v.Cut - 0.02f); }
+        else foreach (var r in f.Plan.Rooms) if (here is null || here.Sees.Contains(r.Index)) AddWater(r, default, 1e6f);
+        var solids = new List<(Gpu, Vector3, float)>();
+        if (v.Collision) foreach (var part in f.Parts.Where(p => p.Solid.Count > 0 && (v.Look == Look.Outside ? p.Room is null : p.Room is { } r && (v.Look == Look.Inside ? here is null || here.Sees.Contains(r.Index) : r.Reaches(v.Storey))))) solids.Add((SolidOf(part), v.Visit?.Where(part) ?? part.At, v.Visit?.TurnOf(part) ?? 0));
         foreach (var d in draws) if (d.Material is { } m) Load(m);
 
         EnsureTarget(v.Width, v.Height);
         Reset();
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _msaa);
         _gl.Viewport(0, 0, (uint)v.Width, (uint)v.Height);
-        var back = v.Look == Look.Outside || open ? new Vector3(0.60f, 0.68f, 0.76f) : v.Look == Look.Inside ? default : new Vector3(0.085f, 0.10f, 0.115f);
+        var back = v.Look == Look.Outside || open ? new Vector3(0.60f, 0.68f, 0.76f) : v.Look == Look.Inside ? sea is null ? default : new Vector3(0.008f, 0.035f, 0.05f) : new Vector3(0.085f, 0.10f, 0.115f);
         _gl.ClearColor(back.X, back.Y, back.Z, 1);
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         _gl.UseProgram(_look);
@@ -121,24 +143,26 @@ public sealed unsafe class FacilityRenderer : IDisposable
         Room? lit = null;
         bool first = true;
         Material? bound = null;
-        foreach (var d in draws.OrderBy(d => d.Room?.Index ?? -1).ThenBy(d => d.Material))
+        foreach (var d in draws.OrderBy(d => d.Room?.Index ?? -1).ThenBy(d => d.Material).Concat(water))
         {
             if (v.Look == Look.Inside && (first || lit != d.Room)) { Lamps(f, v, d.Room); (lit, first) = (d.Room, false); }
             // Nothing outside waits for a lamp: there, the day is enough.
             Set("uLook", v.Look == Look.Inside && d.Room is null ? 2 : (int)v.Look);
             if (d.Material is { } m && _textures.TryGetValue(m, out var pictures) && bound != m) { Bind(0, pictures.Color); Bind(1, pictures.Normal); Bind(2, pictures.Orm); bound = m; }
             Set("uMode", v.Mode == ViewMode.Wireframe && d.Material is not null ? 1 : d.Mode);
-            Set("uMove", d.Move); Set("uShift", d.Shift); _gl.Uniform2(At("uBetween"), d.Between.X, d.Between.Y);
+            Set("uMove", d.Move); Turn(d.Turn); Set("uShift", d.Shift); _gl.Uniform2(At("uBetween"), d.Between.X, d.Between.Y);
             // Gratings are seen from both sides, but they have a face for each. Glass is only a tint here.
             if (d.Material == Material.Glass) { _gl.Enable(EnableCap.Blend); _gl.BlendFunc(BlendingFactor.ConstantAlpha, BlendingFactor.OneMinusConstantAlpha); _gl.BlendColor(0, 0, 0, 0.18f); }
+            bool wet = d.Mesh == _pool || d.Room is { } wetRoom && _water.GetValueOrDefault(wetRoom) == d.Mesh;
+            if (wet) { _gl.Enable(EnableCap.Blend); _gl.BlendFunc(BlendingFactor.ConstantAlpha, BlendingFactor.OneMinusConstantAlpha); _gl.BlendColor(0, 0, 0, 0.7f); }
             if (v.Mode == ViewMode.Wireframe) Paint(d.Mesh.Lines, PrimitiveType.Lines, d.Mesh.Count * 2); else Paint(d.Mesh.Vao, PrimitiveType.Triangles, d.Mesh.Count);
-            if (d.Material == Material.Glass) _gl.Disable(EnableCap.Blend);
+            if (d.Material == Material.Glass || wet) _gl.Disable(EnableCap.Blend);
         }
         if (solids.Count > 0)
         {
             float cut = v.Look == Look.Cutaway ? View.FloorOf(f.Plan, v.Storey) + v.Cut : 1e6f;
             Set("uMode", 1); Set("uTint", new Vector3(0.35f, 0.95f, 0.55f)); Set("uShift", Vector3.Zero); _gl.Uniform2(At("uBetween"), -1e6f, cut);
-            foreach (var (mesh, move) in solids) { Set("uMove", move); Paint(mesh.Lines, PrimitiveType.Lines, mesh.Count * 2); }
+            foreach (var (mesh, move, turn) in solids) { Set("uMove", move); Turn(turn); Paint(mesh.Lines, PrimitiveType.Lines, mesh.Count * 2); }
         }
 
         _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaa);
@@ -238,6 +262,26 @@ public sealed unsafe class FacilityRenderer : IDisposable
         return _rock[(storey, cut)] = MeshOf(b.Shapes[Material.Paint], false);
     }
 
+    private Gpu? _pool;
+    private Gpu WaterOf(Room r)
+    {
+        if (_water.TryGetValue(r, out var known)) return known;
+        // One strip for each run of squares. Nothing on the sea bed has a slanted wall.
+        var strips = r.Cells.Keys.GroupBy(c => c.Z).SelectMany(row =>
+        {
+            var xs = row.Select(c => c.X).Order().ToList();
+            return xs.Where(x => !xs.Contains(x - 1)).Select(x => { int to = x; while (xs.Contains(to)) to++; return new Area(Compass.Line(x), Compass.Line(row.Key), Compass.Line(to), Compass.Line(row.Key + 1)); });
+        });
+        return _water[r] = Surface(strips);
+    }
+    private Gpu PoolOf(Sea sea) => _pool ??= Surface([sea.Dock.Opening]);
+    private Gpu Surface(IEnumerable<Area> areas)
+    {
+        var b = new MeshBuilder(1);
+        foreach (var a in areas) b.Quad(new(a.X0, 0, a.Z0), new(a.X1, 0, a.Z0), new(a.X1, 0, a.Z1), new(a.X0, 0, a.Z1), Vector3.UnitY, Material.Paint, new(0.012f, 0.05f, 0.055f));
+        return MeshOf(b.Shapes[Material.Paint], false);
+    }
+
     // ---------------------------------------------------------------- what is on the graphics card
 
     private Gpu MeshOf(Shape s, bool keep = true)
@@ -258,10 +302,11 @@ public sealed unsafe class FacilityRenderer : IDisposable
 
     private void Forget()
     {
-        foreach (var mesh in _meshes.Values.Concat(_rock.Values).Concat(_solids.Values)) Delete(mesh);
+        foreach (var mesh in _meshes.Values.Concat(_rock.Values).Concat(_solids.Values).Concat(_water.Values)) Delete(mesh);
+        if (_pool is { } pool) Delete(pool);
         if (_ground is { } g) Delete(g);
-        _meshes.Clear(); _rock.Clear(); _solids.Clear(); _standIns.Clear();
-        _ground = null;
+        _meshes.Clear(); _rock.Clear(); _solids.Clear(); _standIns.Clear(); _water.Clear();
+        (_ground, _pool, _boat) = (null, null, null);
     }
 
     private void Paint(uint vao, PrimitiveType kind, int count) { _gl.BindVertexArray(vao); _gl.DrawElements(kind, (uint)count, DrawElementsType.UnsignedInt, null); }
@@ -371,6 +416,8 @@ public sealed unsafe class FacilityRenderer : IDisposable
     private int At(string name) => _uniforms.TryGetValue(name, out int at) ? at : _uniforms[name] = _gl.GetUniformLocation(_look, name);
     private void Set(string name, Matrix4x4 value) => _gl.UniformMatrix4(At(name), 1, false, (float*)&value);
     private void Set(string name, Vector3 value) => _gl.Uniform3(At(name), value.X, value.Y, value.Z);
+    /// <summary>About the vertical through the origin of the part.</summary>
+    private void Turn(float angle) => _gl.Uniform2(At("uTurn"), MathF.Cos(angle), MathF.Sin(angle));
     private void Set(string name, int value) => _gl.Uniform1(At(name), value);
 
     private void Delete(Gpu mesh)

@@ -11,7 +11,7 @@ namespace BadFacility.App;
 public sealed class PlanView : Avalonia.Controls.Control
 {
     private static readonly Typeface Letters = new("Segoe UI, Inter, Arial");
-    private PlanDrawing? _drawing;
+    private Core.Drawing? _drawing;
     private Facility? _facility;
     private double _zoom = 1;
     private Avalonia.Vector _move;
@@ -29,7 +29,7 @@ public sealed class PlanView : Avalonia.Controls.Control
 
     public void Show(Facility f)
     {
-        (_facility, _drawing) = (f, new PlanDrawing(f.Plan));
+        (_facility, _drawing) = (f, Core.Drawing.Of(f.Plan));
         // The same room of the next station, if it has one.
         Pick(Picked is { } p ? f.Plan.Rooms.FirstOrDefault(r => r.Id == p.Id) : null);
     }
@@ -74,7 +74,7 @@ public sealed class PlanView : Avalonia.Controls.Control
                 bool locked = _locked(r.Id), picked = r == Picked;
                 if (!locked && !picked) continue;
                 var shift = _drawing.Shifts[level];
-                var shape = new PolylineGeometry(PlanDrawing.Outline(r, shift).Select(To), true);
+                var shape = new PolylineGeometry(Core.Drawing.Outline(r, shift).Select(To), true);
                 if (locked) context.DrawGeometry(LockTint, new Pen(LockInk, Math.Max(2, 0.35 * scale), lineJoin: PenLineJoin.Round), shape);
                 if (picked) context.DrawGeometry(null, new Pen(PickInk, Math.Max(2, 0.18 * scale), lineJoin: PenLineJoin.Round), shape);
                 if (locked) Padlock(context, r, shift, scale);

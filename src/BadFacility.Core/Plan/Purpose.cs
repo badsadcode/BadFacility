@@ -8,7 +8,7 @@ public sealed record RoomWish(string Job, string Department, (int Min, int Max) 
 /// a store and a ladder on the first floor. It decides which room is the prize, what the big halls below are, and what stands in the round one.
 /// A new purpose is a new entry here, furniture for its rooms in Furnisher, and a machine in Builder.Machines if it wants one of its own.
 /// </summary>
-/// <param name="Prize">The room on the first floor whose door waits for the generator.</param>
+/// <param name="Prize">The room whose door waits for the generator. The recipe says on which floor it lies.</param>
 /// <param name="Extras">One or two of these stand on the first floor.</param>
 /// <param name="Hall">The big open hall below.</param>
 /// <param name="HallHolds">What fills it: pillars or turbines.</param>
@@ -56,12 +56,15 @@ public sealed record Purpose(string Id, string About, RoomWish Prize, RoomWish[]
     /// The rooms that can be locked. Shafts, stairs, corridors and vents are not among them: they are what joins the rooms, so they have to
     /// be free to change.
     /// </summary>
-    public IEnumerable<(string Id, string Job, int Level, int Span)> Lockable(string size, int depth)
+    public IEnumerable<(string Id, string Job, int Level, int Span)> Lockable(Recipe recipe)
     {
+        var (size, depth) = (recipe.Size, recipe.Depth);
         // Only larger stations have the same kind of room twice on a storey.
         IEnumerable<(string, string, int, int)> All(string job, int level) => Ids(job, level).Take(size == "small" ? 1 : MostAlike).Select(id => (id, job, level, 1));
         var rooms = Extras.Concat(Sides).Select(w => w.Job).Distinct().ToList();
-        foreach (string job in new[] { "lift_lobby", "guard_post", "generator_hall", "control_room", "shaft_room", "store", Prize.Job }) yield return (job, job, 1, 1);
+        foreach (string job in new[] { "lift_lobby", "guard_post", "generator_hall", "control_room", "shaft_room", "store" }) yield return (job, job, 1, 1);
+        // Where the seed decides about its floor, it can be on any of them.
+        for (int level = 1; level <= depth; level++) if (recipe.PrizeFloor == "any" || level == (recipe.PrizeFloor == "deepest" ? depth : 1)) yield return (Ids(Prize.Job, level).First(), Prize.Job, level, 1);
         foreach (string job in rooms) foreach (var r in All(job, 1)) yield return r;
         for (int level = 2; level <= depth; level++)
         {

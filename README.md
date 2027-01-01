@@ -4,7 +4,14 @@ Makes underground stations from a seed, with the lift house, ladder hut and exha
 big staircases, open halls, halls full of racks, and a round hall with a machine in its middle, which can be an atrium: open through up to four storeys. Rooms can be octagons and
 corridors diagonal. A game gets glTF models, collision, a walking map and the plan as data.
 
-A Bad Ideas Works tool. This is version 0.4.1 of [the design](docs/design.md).
+**New in 0.7: one can walk through sunken stations.** A complex of concrete buildings on the sea bed, reached by submarine and partly under water, with pressure doors, airlocks, pumps
+and hiding places. Only the inside is built so far. [Section 14 of the design](docs/design.md) tells how they work.
+
+![The dock of a sunken station](docs/images/badfacility-dock.png)
+
+![Floor plans of a sunken station](docs/images/badfacility-sunken.svg)
+
+A Bad Ideas Works tool. This is version 0.7 of [the design](docs/design.md).
 
 | Purpose | Its prize | In its round hall |
 | --- | --- | --- |
@@ -19,6 +26,10 @@ A storey has 6 to 10 rooms in a small station, about one and a half times as man
 through three or four storeys, or two if there are no more. Every storey has a balcony with one to three doors. Bridges lead to a walk around the machine, which is as high as the hall, and
 ladders join the balconies, each on the other side than the one before. Planning takes up to two and a half times as long.
 
+**The prize** is the room whose door waits for the generator. It lies on the `first` floor, on the `deepest`, or on `any`, which leaves it to the seed. On the first floor it is often next
+door to the generator; on the second one walks 70 to 110 m. `prizeWalk` asks for a shortest walk in metres, up to 40 on the first floor, 90 on
+the second, 120 on the third and 150 further down. Close to these limits planning takes up to 45 seconds, and some seeds find no layout.
+
 ## Running it
 
 It needs the .NET 10 SDK and Windows with OpenGL 3.3.
@@ -27,13 +38,15 @@ It needs the .NET 10 SDK and Windows with OpenGL 3.3.
 dotnet run -c Release --project src/BadFacility.App
 ```
 
+- **Where it lies:** underground, or under water with a choice of dock, the size of the boat and how many buildings have water in them. Rooms of a sunken station cannot be locked.
 - **Floor plan:** click a room to choose it, double-click to stand in it. Double-click a ladder shaft to climb.
 - **Locking:** choose a room on the floor plan and press Lock, or L. Shuffle then keeps its place, shape and contents and plans everything else anew. Doors and corridors between
   locked rooms stay too. Furniture only moves where a new door needs the space. Shafts, stairs and corridors cannot be locked by themselves. The control room brings the
   generator hall along, because its window looks into it. The more is locked, the more seeds find no way to fit the rest; Shuffle then tries up to four others.
 - **Cut open, All storeys, Outside:** drag to turn, right-drag to move, wheel to zoom.
 - **Walk:** W A S D, drag to look, E to use, Q to ride up, Shift to run, C to crouch. On a ladder W and S climb. The first ride down uses up the batteries. The generator
-  brings light, lift and locked doors back; the ladders never need power.
+  brings light, lift and locked doors back; the ladders never need power. In a sunken station one begins beside the boat in the dark. Wheels turn slowly, only one door of an airlock opens at a time, and deep water keeps
+  one out until its pump has run.
 
 The command line does the same without a window, `badfacility help` lists everything:
 
@@ -43,11 +56,17 @@ dotnet run -c Release --project src/BadFacility.Cli -- survey 1 200
 dotnet run -c Release --project src/BadFacility.Cli -- make my.recipe.json out --seed 8
 ```
 
-The last one keeps the rooms that are locked in the recipe. `survey 1 100 --lock 3` locks three rooms of each station, plans the rest anew and proves the result.
+`--site sunken` makes a sunken station, with `--dock`, `--boat` and `--water`:
+
+```
+dotnet run -c Release --project src/BadFacility.Cli -- make 3 out --site sunken
+```
+
+The recipe file in the third line above keeps the rooms that are locked in the recipe. `survey 1 100 --lock 3` locks three rooms of each station, plans the rest anew and proves the result.
 
 ## Checks
 
-- Every station has to pass 18 rules, and one more if rooms are locked (one of them, for heavy cargo, has nothing to check yet) before it can be exported, among them: a way out without power from every place, no gap in the collision, stairs that can be walked from the floor to their upper end, and a body of
+- Every station has to pass 19 rules, and one more each if rooms are locked or a walk to the prize is asked for (one of them, for heavy cargo, has nothing to check yet) before it can be exported, among them: a way out without power from every place, no gap in the collision, stairs that can be walked from the floor to their upper end, and a body of
   0.70 x 1.86 m that walks into every room.
 - `dotnet test tests/BadFacility.Core.Tests -c Release`
 - In Godot 4.8, with the exported files only:
@@ -74,8 +93,32 @@ Results of 2027-01-01 for version 0.4.1, over all purposes, styles and condition
 Around three to five locked rooms, 64 to 77 % of the furniture in them stayed exactly where it was. The rest made way for new doors. In Godot, five stations with one to six
 storeys, three of them with an atrium, were walked through completely, the largest with 153 rooms. In two of three runs Godot warned once that its physics ran out of jobs.
 
+New in 0.5, surveyed on the same day. With the prize on the first floor and no walk asked for, models, walking map and floor plans of five tried recipes are those of 0.4.1, apart
+from the version number in them.
+
+| Stations of 0.5 | Passed | Time each |
+| --- | --- | --- |
+| 160 with the old settings | all | 1.0 to 3.5 s |
+| 285 with the prize on the deepest or any floor, two to six storeys | all | 1.0 to 15.3 s |
+| 60 planned anew around three locked rooms, prize on the deepest floor | all | 2.0 s |
+| 90 with a walk of 30 m, on the first or any floor | all | 1.3 and 2.1 s |
+| 30 with 40 m on the first floor | 21, no layout found for the others | 2.3 s |
+| 40 with 90 m on the second floor | all | 11.0 s, the longest 44.3 s |
+| 12 with 120 m on the third | 11, no layout found for the other | 23.1 s |
+| 8 with 150 m on the fourth | all | 16.9 s |
+
+Three more stations with a deep prize, one of them with an atrium, were walked through in Godot without a problem.
+
+Stations in the ground did not change in 0.6: five tried recipes give the same models, walking maps and floor plans. Sunken stations have 12 rules of their own, on the plan only. 840 of
+them, over all purposes, both docks, seven mixes of size and floors, and water from 0.2 to 0.6, all passed in at most 2 s each.
+
+**New in 0.7:** sunken stations are proved on the finished mesh too, and one body walks through each: to the generator in the dark, from pump to pump, into every room and out by the diver's
+lock. 400 stations with settings picked at random (size, floors, purpose, dock, boat, water, style, condition, ways round) all passed, in 2.0 s each and 8.1 s at most. In Godot four of
+them, with 37 to 106 rooms, were walked through completely with every door open and no water. Five tried recipes for stations in the ground still give the models of 0.4.1.
+
 ## What is missing
 
+- **The outside of sunken stations:** concrete shell, fins, stairs, pipes, legs and lamps.
 - **The surface base.** The plan has a place for it and dice of its own, but only lift house, ladder hut and stack are built.
 - More tools to change what was generated: moving rooms, or swapping one for another. Rooms can be locked, corridors and stairs not by themselves.
 - More purposes, and the conditions wrecked, burnt and overgrown.

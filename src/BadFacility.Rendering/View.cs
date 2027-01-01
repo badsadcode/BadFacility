@@ -62,7 +62,7 @@ public sealed record View(int Width, int Height, Vector3 Eye, Vector3 Target)
         return points;
     }
 
-    public static float FloorOf(Plan plan, int storey) => storey == 0 ? Plan.Sill : plan.FloorBelow - (storey - 1) * Planner.Storey;
+    public static float FloorOf(Plan plan, int storey) => storey == 0 ? Plan.Sill : plan.FloorOf(storey);
 
     /// <summary>A usual view that holds everything.</summary>
     public static View Of(Facility f, Look look, int width, int height, float yaw = 0.5f, float pitch = 0.95f, int storey = 1, float room = 1.04f)
@@ -92,7 +92,7 @@ public sealed record View(int Width, int Height, Vector3 Eye, Vector3 Target)
             if (hall)
             {
                 // Machines are higher than the balcony, but nobody can get up there, or down again.
-                if (eye.Y - 1.68f > room.Floor + (room.Span - 1) * Planner.Storey + 0.1f) continue;
+                if (eye.Y - 1.68f > room.Floor + (room.Span - 1) * f.Plan.StoreyHeight + 0.1f) continue;
                 var m = room.Bounds.Metres;
                 var over = new Vector3((m.X0 + m.X1) / 2 - eye.X, 0, (m.Z0 + m.Z1) / 2 - eye.Z);
                 if (over.Length() < 3) continue;
@@ -105,7 +105,10 @@ public sealed record View(int Width, int Height, Vector3 Eye, Vector3 Target)
                 float a = i * MathF.PI / 12;
                 var way = new Vector3(MathF.Cos(a), 0, MathF.Sin(a));
                 // Standing near a corner and looking through the middle shows most.
-                float far = MathF.Min(map.Soup.Ray(eye, way, 60).Distance, 22) + MathF.Min(map.Soup.Ray(eye - Vector3.UnitY * 0.9f, way, 60).Distance, 12) * 0.5f, back = map.Soup.Ray(eye, -way, 6).Distance;
+                // On the map all doors stand open. On the sea bed most are shut, so there only the room itself counts.
+                float most = 60;
+                if (f.Plan.Sea is not null) for (most = 0; most < 22 && room.Holds(new Vector2(eye.X + way.X * most, eye.Z + way.Z * most));) most += 0.5f;
+                float far = MathF.Min(map.Soup.Ray(eye, way, most).Distance, 22) + MathF.Min(map.Soup.Ray(eye - Vector3.UnitY * 0.9f, way, most).Distance, 12) * 0.5f, back = map.Soup.Ray(eye, -way, 6).Distance;
                 if (far - back > best.Far) best = (far - back, eye, way);
             }
         }

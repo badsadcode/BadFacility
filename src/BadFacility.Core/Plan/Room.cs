@@ -69,8 +69,8 @@ public sealed class Room(string id, string job, string department, RoomKind kind
 
     public int Index { get; internal set; }
     public string Id { get; internal set; } = id;
-    public string Job { get; } = job;
-    public string Department { get; } = department;
+    public string Job { get; internal set; } = job;
+    public string Department { get; internal set; } = department;
     public RoomKind Kind { get; } = kind;
     public float Floor { get; } = floor;
     public float Height { get; } = height;

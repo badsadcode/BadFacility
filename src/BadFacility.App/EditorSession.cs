@@ -100,6 +100,19 @@ public sealed class EditorSession
         Set(recipe);
     }
 
+    /// <summary>
+    /// The other kind of station. What the new one does not know goes back to its usual value, and the locks are gone, because their
+    /// rooms are.
+    /// </summary>
+    public void ChooseSite(string site)
+    {
+        _lastEdit = null;
+        var usual = new Recipe();
+        Edit("site", r => r.Site == site ? r : site == "sunken"
+            ? r with { Site = site, Depth = Math.Clamp(r.Size == "small" ? Math.Max(r.Depth, 2) : r.Depth, 1, Recipe.MostSunkenDepth), Locks = usual.Locks, Ways = usual.Ways, PrizeFloor = usual.PrizeFloor, PrizeWalk = usual.PrizeWalk, Atrium = usual.Atrium }
+            : r with { Site = site });
+    }
+
     private void Set(Recipe recipe)
     {
         bool visible = Facility is null || !recipe.SamePlace(Recipe);

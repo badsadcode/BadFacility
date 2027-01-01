@@ -64,13 +64,21 @@ public static class PlanProof
         Say("enemies", "Each enemy has two routes to the hall", stuck.Count == 0, stuck.Count == 0 ? string.Join(", ", plan.Recipe.Enemies.Select(e => $"{e.Name} {Routes(plan, hall, e)}")) : string.Join(", ", stuck));
 
         // The planner may only build around locked rooms, never move them. Storeys that are not planned yet cannot have theirs.
-        var there = Purpose.Get(plan.Recipe.Purpose).Lockable(plan.Recipe.Size, plan.Lowest).Select(r => r.Id).ToHashSet();
+        var there = Purpose.Get(plan.Recipe.Purpose).Lockable(plan.Recipe).Where(r => r.Level <= plan.Lowest).Select(r => r.Id).ToHashSet();
         var locks = plan.Recipe.Locks.Where(l => l.State != LockState.New && there.Contains(l.Room)).ToList();
         var moved = locks.Where(l => !plan.Rooms.Any(r => r.Id == l.Room && l.Matches(r))).Select(l => l.Room).ToList();
         if (locks.Count > 0) Say("locks", "Locked rooms are where and as they were", moved.Count == 0, moved.Count == 0 ? $"{locks.Count} locked" : string.Join(", ", moved));
 
         float sight = Sight.Longest(plan, LongestSight);
         Say("sight", $"No line of sight over {LongestSight} m", sight <= LongestSight, sight <= LongestSight ? $"{sight:0} m" : $"at least {sight:0} m");
+
+        // While the floors are planned one after the other, the prize may still be missing.
+        if (plan.Recipe.PrizeWalk > 0 && plan.Prize is { } prize)
+        {
+            // Measured from opening to opening. Whoever cuts the corners saves a little, and the finished mesh must not be shorter than promised.
+            float walk = WalkTo(plan, prize), asked = plan.Recipe.PrizeWalk * 1.05f + 2;
+            Say("prize", $"The plan leaves at least {plan.Recipe.PrizeWalk:0} m between generator and prize, and some to spare", walk >= asked, $"about {walk:0} m");
+        }
 
         float far = Vector2.Distance(plan.Room("lift_shaft").Middle, plan.Room("ladder_shaft").Middle);
         Say("escape", $"The ladder is at least {FarOut} m from the lift", far >= FarOut, $"{far:0} m");
@@ -85,6 +93,28 @@ public static class PlanProof
         foreach (var b in plan.Buildings) { var before = Area.Before(b.Door.At, b.Door.Facing, 4, 6); if (feet.Any(f => f.Id != b.Id && f.Foot.Touches(before))) ground.Add($"the door of {b.Id} is blocked"); }
         Say("ground", "Buildings cover their holes and stand clear of each other", ground.Count == 0, ground.Count == 0 ? $"{plan.Buildings.Count} buildings" : string.Join(", ", ground));
         return checks;
+    }
+
+    /// <summary>
+    /// The shortest way on foot from the generator to the door of a room, in straight lines from opening to opening. Ladders and the lift cost
+    /// nothing, and neither does walking around what stands in a room, so the real way is rather longer.
+    /// </summary>
+    public static float WalkTo(Plan plan, Room goal)
+    {
+        // Whatever joins rooms is a point: an opening, a ladder, or the lift with all its stops.
+        var points = plan.Ways.Where(w => w.Walkable).Select(w => (w.At, Rooms: new[] { w.A, w.B }))
+            .Concat(plan.Climbs.Select(c => (At: new Vector2(c.Bottom.X, c.Bottom.Z), Rooms: c.Lift ? [.. c.Stops.Select(s => s.Room)] : new Room?[] { c.From, c.To }))).ToList();
+        var start = plan.Fixture("generator");
+        var far = points.Select(p => p.Rooms.Contains(start.Room) ? Vector2.Distance(p.At, start.Foot.Middle) : float.PositiveInfinity).ToArray();
+        var open = Enumerable.Range(0, points.Count).ToHashSet();
+        while (open.Count > 0)
+        {
+            int at = open.MinBy(i => (far[i], i));
+            if (float.IsInfinity(far[at]) || points[at].Rooms.Contains(goal)) return far[at];
+            open.Remove(at);
+            foreach (int to in open) if (points[to].Rooms.Any(r => r is not null && points[at].Rooms.Contains(r))) far[to] = MathF.Min(far[to], far[at] + Vector2.Distance(points[at].At, points[to].At));
+        }
+        return float.PositiveInfinity;
     }
 
     private static Room SourceOf(Plan plan, string circuit) => plan.Fixtures.First(f => f.Id == plan.Circuits.First(c => c.Id == circuit).Source).Room;

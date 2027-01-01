@@ -3,7 +3,7 @@ using System.Numerics;
 namespace BadFacility.Core;
 
 /// <summary>The surfaces of a style. Each has one set of textures, shared by all rooms.</summary>
-public enum Material { Concrete, Panel, Floor, Metal, Paint, Grate, Shell, Glass, Glow }
+public enum Material { Concrete, Panel, Floor, Metal, Paint, Grate, Shell, Glass, Glow, Boards }
 
 /// <summary>Colour is linear and is multiplied with the texture. It also holds the shade in corners.</summary>
 public readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector2 Uv, uint Color)
@@ -73,7 +73,7 @@ public sealed class MeshBuilder(int level)
     public int Triangles => Shapes.Values.Sum(s => s.Triangles);
 
     /// <summary>How many metres one picture covers.</summary>
-    public static float Tile(Material m) => m switch { Material.Concrete => 3, Material.Panel => 2, Material.Floor => 4, Material.Grate => 0.5f, Material.Shell => 1.5f, _ => 1 };
+    public static float Tile(Material m) => m switch { Material.Concrete => 3, Material.Panel => 2, Material.Floor => 4, Material.Grate => 0.5f, Material.Shell => 1.5f, Material.Boards => 3, _ => 1 };
 
     private Shape Of(Material m) => Shapes.TryGetValue(m, out var s) ? s : Shapes[m] = new();
 

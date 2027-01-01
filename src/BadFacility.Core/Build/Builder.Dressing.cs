@@ -14,27 +14,35 @@ public sealed partial class Builder
     private void Dress()
     {
         if (_level == 0) foreach (var n in _names) for (int i = 0; i < n.Lines.Length; i++) Letters.Write(On(n.Room).Mesh, n.Lines[i], n.At - Vector3.UnitY * (i * n.High * 1.35f) + n.Front * 0.012f, n.Front, n.High, n.Color);
-        Cables();
+        if (_plan.Sea is null) Cables(); else Wiring();
         foreach (var r in _plan.Rooms.Where(r => r.Kind is not RoomKind.Shaft and not RoomKind.Vent)) { Lamps(r); if (_level == 0) Rubble(r); }
     }
 
     // ---------------------------------------------------------------- names
 
-    /// <summary>Beside each door the name of what is behind it, and which way is out. Out is always the ladder: it works without power.</summary>
+    /// <summary>
+    /// Beside each door the name of what is behind it, and which way is out. Out is always the ladder: it works without power. In a sunken
+    /// station it is the dock, and in the other direction the diver's lock.
+    /// </summary>
     private void PlanNames()
     {
-        var toExit = Tree(_plan.Room("ladder_shaft"));
+        var sea = _plan.Sea;
+        var toExit = Tree(sea is null ? _plan.Room("ladder_shaft") : sea.Dock.Room);
+        var toEscape = sea is null ? [] : Tree(sea.Escape);
+        string word = sea is null ? "EXIT" : "DOCK";
         foreach (var r in _plan.Rooms.Where(r => r.Level >= 1 && r.Kind is RoomKind.Room or RoomKind.Corridor))
-            foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open or WayKind.Landing))
+            foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open or WayKind.Landing or WayKind.Bulkhead))
             {
                 var other = w.Other(r)!;
                 // On the balcony of a round hall the floor is that of the door, not that of the room.
                 float floor = w.Bottom;
                 var lines = new List<string>();
-                if (other.Job == "stairwell") lines.AddRange(["STAIRS", w.Level < other.Level ? "DOWN" : "UP"]);
+                if (sea is not null && (other.Job == "passage" || r.Job == "passage")) lines.AddRange(Beyond(sea, other.Job == "passage" ? _plan.WaysOf(other).First(o => o != w).Other(other)! : other));
+                else if (other.Job == "stairwell") lines.AddRange(["STAIRS", w.Level < other.Level ? "DOWN" : "UP"]);
                 else if (other.Kind == RoomKind.Room) lines.AddRange(other.Job.ToUpperInvariant().Split('_'));
                 if (other.Id == "lift_shaft") lines.Add("LIFT");
-                bool exit = toExit.GetValueOrDefault(r) == w;
+                if (toEscape.GetValueOrDefault(r) == w && !lines.Contains("ESCAPE")) lines.Add("ESCAPE");
+                bool exit = toExit.GetValueOrDefault(r) == w && !lines.Contains(word);
                 foreach (var e in r.Edges)
                 {
                     var hole = HolesIn(r, e).FirstOrDefault(h => h.Way == w);
@@ -47,13 +55,13 @@ public sealed partial class Builder
                     bool placed = false;
                     foreach (bool after in new[] { true, false })
                     {
-                        var text = exit ? [.. lines, (after == sameWay ? "<" : "") + "EXIT" + (after == sameWay ? "" : ">")] : lines.ToArray();
+                        var text = exit ? [.. lines, (after == sameWay ? "<" : "") + word + (after == sameWay ? "" : ">")] : lines.ToArray();
                         if (text.Length == 0) break;
                         float wide = text.Max(t => Letters.Width(t, high)), s0 = after ? hole.To + 0.3f : hole.From - 0.3f - wide, s1 = s0 + wide;
                         if (s0 < 0.15f || s1 > e.Length - 0.15f || HolesIn(r, e).Any(h => h.From < s1 + 0.1f && h.To > s0 - 0.1f)) continue;
                         Vector2 a = e.From + e.Along * s0, b = e.From + e.Along * s1 + e.Inward * 0.4f;
                         var area = new Area(MathF.Min(a.X, b.X), MathF.Min(a.Y, b.Y), MathF.Max(a.X, b.X), MathF.Max(a.Y, b.Y));
-                        if (_plan.Places.Any(p => p.Room == r && p.Size.Y > 1.55f && p.Foot.Touches(area)) || _plan.Controls.Any(c => area.Grow(0.1f).Holds(new Vector2(c.At.X, c.At.Z)) && c.At.Y < r.Ceiling && c.At.Y > w.Bottom + 1.5f)) continue;
+                        if (_plan.Places.Any(p => p.Room == r && p.Size.Y > 1.55f && p.Foot.Touches(area)) || _plan.Controls.Any(c => area.Grow(0.1f).Holds(new Vector2(c.At.X, c.At.Z)) && c.At.Y < r.Ceiling && c.At.Y > w.Bottom + 1.5f) || Taken(r, area)) continue;
                         var left = Geo.Flat(e.From + e.Along * (sameWay ? s0 : s1), w.Bottom + 2.4f);
                         _names.Add(new(r, text, left, front, high, _dark * 0.7f));
                         _keepWall.Add((Geo.Flat(e.From + e.Along * (s0 + s1) / 2, w.Bottom + 2), wide / 2));
@@ -72,7 +80,24 @@ public sealed partial class Builder
                     }
                 }
             }
-        foreach (var c in _plan.Controls) _keepWall.Add((c.At, 0.2f));
+        foreach (var c in _plan.Controls) _keepWall.Add((c.At, c.Kind == "pump" ? 0.5f : 0.2f));
+        if (sea is null) return;
+        // Above each pump panel, which building it empties.
+        foreach (var s in sea.Sections.Where(s => s.Pump is not null))
+        {
+            Vector3 front = Compass.Vector(s.Pump!.Facing), right = Vector3.Cross(Vector3.UnitY, front);
+            var room = _plan.Rooms.First(r => s.Pump.At.Y > r.Floor && s.Pump.At.Y < r.Ceiling && r.Holds(new Vector2(s.Pump.At.X, s.Pump.At.Z) + Compass.Flat(s.Pump.Facing) * 0.3f));
+            string[] text = ["PUMP", "BLOCK " + s.Id.Split('_')[^1]];
+            _names.Add(new(room, text, s.Pump.At + Vector3.UnitY * 1.2f - right * (Letters.Width(text[1], 0.15f) / 2), front, 0.15f, _dark * 0.7f));
+        }
+    }
+
+    /// <summary>What a pressure door or a passage says about the building behind it.</summary>
+    private static IEnumerable<string> Beyond(Sea sea, Room room)
+    {
+        var block = sea.Blocks.First(b => b.Rooms.Contains(room));
+        string[] name = block.Theme switch { "landmark" => ["GREAT", "HALL"], "purpose" => ["RESEARCH"], var t => [t.ToUpperInvariant()] };
+        return block.Theme is "dock" or "escape" ? name : [.. name, "BLOCK " + (block.Index + 1)];
     }
 
     /// <summary>For every room the opening that leads towards one of them, by the fewest openings.</summary>
@@ -82,7 +107,7 @@ public sealed partial class Builder
         var way = new Dictionary<Room, Way>();
         var queue = new Queue<Room>([root]);
         while (queue.TryDequeue(out var r))
-            foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open && (level is null || w.Level == level)))
+            foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open or WayKind.Bulkhead && (level is null || w.Level == level)))
                 if (w.Other(r) is { } to && to != root && to.Kind != RoomKind.Shaft && way.TryAdd(to, w)) queue.Enqueue(to);
         return way;
     }
@@ -246,6 +271,7 @@ public sealed partial class Builder
         // Where each hangs, and what it hangs from.
         List<(Vector2 At, float Y, float From)> spots = r.Atrium ? AtriumLamps(r) : [.. LampSpots(r, hall ? shape.Spacing * 1.5f : shape.Spacing).Select(s => (s, usual, r.Ceiling))];
         bool alongX = r.Bounds.Width >= r.Bounds.Length;
+        if (_plan.Sea is not null) { spots = [.. ClearSpots(r, spots)]; if (Beamed(r)) alongX = !alongX; }
         for (int i = 0; i < spots.Count; i++)
         {
             string id = $"lamp_{r.Id}_{i + 1}";
@@ -271,7 +297,7 @@ public sealed partial class Builder
 
         // Emergency lamps beside the doors. They have a battery of their own.
         int count = 0;
-        foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open or WayKind.Landing or WayKind.Entrance))
+        foreach (var w in _plan.WaysOf(r).Where(w => w.Kind is WayKind.Door or WayKind.Open or WayKind.Landing or WayKind.Entrance or WayKind.Bulkhead))
         {
             if (count == Math.Max(2, r.Atrium ? r.Span + 1 : 0)) break;
             if (r.Edges.Select(e => (Edge: e, Hole: HolesIn(r, e).FirstOrDefault(h => h.Way == w))).FirstOrDefault(x => x.Hole is not null) is not { Hole: not null } found) continue;
@@ -281,6 +307,7 @@ public sealed partial class Builder
                 var at = Geo.Flat(e.From + e.Along * s, w.Bottom + 2.42f);
                 if (s < 0.2f || s > e.Length - 0.2f || HolesIn(r, e).Any(h => s > h.From - 0.2f && s < h.To + 0.2f)) continue;
                 if (_names.Any(n => n.Room == r && Vector3.Distance(n.At, at) < 2 && Vector3.Dot(n.Front, Geo.Flat(e.Inward, 0)) > 0.9f && _keepWall.Any(k => Vector2.Distance(new(k.At.X, k.At.Z), new(at.X, at.Z)) < k.Half + 0.2f))) continue;
+                if (Taken(r, Area.Around(new(at.X, at.Z), 0.4f, 0.4f))) continue;
                 string id = $"emergency_{r.Id}_{++count}";
                 Vector3 front = Geo.Flat(e.Inward, 0), t = Geo.Flat(e.Along, 0);
                 Vector3 Corner(float a, float h, float d) => at + t * a + Vector3.UnitY * h + front * d;

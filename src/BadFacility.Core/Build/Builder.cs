@@ -5,6 +5,7 @@ namespace BadFacility.Core;
 /// <summary>
 /// Makes walls, floors, doors and machines from a finished plan, at one level of detail at a time. This file holds the shell of the rooms
 /// and what one walks on; Builder.Things.cs the generator and moving parts, Builder.Machines.cs what stands in the big halls, Builder.Surface.cs the buildings, Builder.Dressing.cs the rest.
+/// What only a station on the sea bed has is in Builder.Sunken.cs; Builder.Wiring.cs leads its cables and pipes.
 /// Every drawn piece that one can bump into has its simple shape in the solid, made at level 0.
 /// </summary>
 public sealed partial class Builder
@@ -23,6 +24,7 @@ public sealed partial class Builder
     {
         (_plan, _level, _parts, _order) = (plan, level, parts, order);
         _style = Style.Get(plan.Recipe.Style);
+        if (plan.Sea is not null) _style = Poured(_style);
         _seed = plan.Recipe.Seed;
         (_steel, _dark, _wallLow, _wallHigh, _warning, _rust) = (_style["steel"], _style["dark"], _style["wallLow"], _style["wallHigh"], _style["warning"], _style["rust"]);
     }
@@ -38,8 +40,7 @@ public sealed partial class Builder
             b.PlanNames();
             foreach (var r in plan.Rooms) b.Shell(r);
             foreach (var w in plan.Ways) b.Opening(w);
-            b.Things();
-            b.Surface();
+            if (plan.Sea is not null) b.SunkenThings(); else { b.Things(); b.Surface(); }
             b.Dress();
         }
         // Small things that coarser levels leave out are simply empty there.
@@ -149,6 +150,10 @@ public sealed partial class Builder
         float bottom = lift ? r.Floor - 0.7f : r.Floor;
         var stripe = ColorOf(r);
         var wall = _style.Wall;
+        bool sea = _plan.Sea is not null;
+        float? water = _plan.Sea?.Of(r).Water;
+        var trim = sea ? (Material.Boards, _wallHigh * 0.7f) : (Material.Metal, _dark);
+        var rib = sea ? (Material.Boards, _wallHigh * 0.9f) : (Material.Metal, _steel);
 
         // How far along the wall each piece begins, so that the panels of a round hall go on from one piece to the next.
         float round = 0;
@@ -178,13 +183,14 @@ public sealed partial class Builder
             // Along each balcony of an atrium the wall looks as it does along a floor.
             if (r.Atrium) for (int i = 1; i < r.Span; i++) bands.AddRange([r.Floor + i * Planner.Storey - 0.2f, dado + i * Planner.Storey, line + i * Planner.Storey]);
             if (_level == 0) bands.AddRange([bottom + 0.4f, r.Ceiling - 0.45f]);
+            if (water is { } edge) bands.Add(edge);
             ys = Lines(bottom, r.Ceiling, _level == 0 ? 1.5f : 1000, holes.SelectMany(h => new[] { h.Bottom, h.Top }).Concat(bands));
             for (int i = 1; i < ss.Count; i++) for (int j = 1; j < ys.Count; j++)
             {
                 float s = (ss[i - 1] + ss[i]) / 2, y = (ys[j - 1] + ys[j]) / 2;
                 if (Open(s, y)) continue;
                 if (r.Atrium && y > r.Floor + Planner.Storey - 0.2f) y -= (int)((y + 0.2f - r.Floor) / Planner.Storey) * Planner.Storey;
-                var (material, color) = vent ? (Material.Metal, _steel) : bare ? (Material.Concrete, _wallHigh * 0.8f)
+                var (material, color) = sea ? Soaked(Concrete(r, y, dado, line, stripe), water, y) : vent ? (Material.Metal, _steel) : bare ? (Material.Concrete, _wallHigh * 0.8f)
                     : r.Kind == RoomKind.Building && y > line ? (Material.Shell, _style["shell"]) : y < dado ? (Material.Panel, _wallLow) : y < line ? (Material.Paint, stripe) : (Material.Concrete, _wallHigh);
                 Vector3 p0 = Point(ss[i - 1], ys[j - 1]), p1 = Point(ss[i], ys[j - 1]), p2 = Point(ss[i], ys[j]), p3 = Point(ss[i - 1], ys[j]);
                 b.Quad(p0, p1, p2, p3, front, material, Dirty(color, p0), Dirty(color, p1), Dirty(color, p2), Dirty(color, p3));
@@ -203,7 +209,7 @@ public sealed partial class Builder
                 float s = 0;
                 foreach (var g in gaps.Select(g => (g.From, g.To)).Append((e.Length, 0f)))
                 {
-                    if (g.Item1 - s > 0.05f) Strip(b, Point(s, low), Point(g.Item1, low), front, deep, high - low, Material.Metal, _dark);
+                    if (g.Item1 - s > 0.05f) Strip(b, Point(s, low), Point(g.Item1, low), front, deep, high - low, trim.Item1, trim.Item2);
                     s = g.Item2;
                 }
             }
@@ -216,7 +222,7 @@ public sealed partial class Builder
                 float at = Math.Clamp(s, wall.RibWidth / 2, e.Length - wall.RibWidth / 2);
                 if (e.Length < 1.5f && !arc || !RibFits(r, e, at, holes)) continue;
                 Vector3 side = Geo.Flat(e.Along * (wall.RibWidth / 2), 0), foot = Point(at, r.Floor);
-                Strip(b, foot - side, foot + side, front, wall.RibDepth, r.Height, Material.Metal, _steel);
+                Strip(b, foot - side, foot + side, front, wall.RibDepth, r.Height, rib.Item1, rib.Item2);
                 Vector3 up = Vector3.UnitY * r.Height, deep = front * wall.RibDepth, a = foot - side + deep, c = foot + side + deep;
                 solid.Quad(a, c, c + up, a + up, front);
                 solid.Quad(a - deep, a, a + up, a - deep + up, -side);
@@ -226,8 +232,10 @@ public sealed partial class Builder
 
         // Where a ladder comes up, there is a hole in the floor. The ladder shaft has no ceiling.
         var hole = r.Hole;
-        Cover(r, b, solid, bottom, true, vent ? Material.Metal : lift || ladder ? Material.Concrete : Material.Floor, vent ? _steel : _style["floor"], hole);
-        if (!ladder) Cover(r, b, solid, r.Ceiling, false, vent ? Material.Metal : r.Kind == RoomKind.Building ? Material.Shell : Material.Concrete, vent ? _steel : _style["ceiling"], null);
+        var (floorHoles, ceilingHoles) = HolesOf(r);
+        Cover(r, b, solid, bottom, true, vent ? Material.Metal : lift || ladder ? Material.Concrete : Material.Floor, vent ? _steel : _style["floor"] * (water > bottom ? 0.6f : 1), hole, floorHoles);
+        if (!ladder) Cover(r, b, solid, r.Ceiling, false, sea ? Material.Boards : vent ? Material.Metal : r.Kind == RoomKind.Building ? Material.Shell : Material.Concrete, vent ? _steel : _style["ceiling"], null, ceilingHoles);
+        if (sea) CeilingBeams(r, b, ceilingHoles);
         if (hole is not null)
         {
             // The thickness of the hut's floor, which the wall of the shaft already covers, gets a yellow edge.
@@ -260,20 +268,27 @@ public sealed partial class Builder
         Vector2 p = e.From + e.Along * at;
         var box = new Area(MathF.Min(p.X, p.X + e.Inward.X * 0.2f) - half, MathF.Min(p.Y, p.Y + e.Inward.Y * 0.2f) - half, MathF.Max(p.X, p.X + e.Inward.X * 0.2f) + half, MathF.Max(p.Y, p.Y + e.Inward.Y * 0.2f) + half);
         if (_plan.Places.Any(q => q.Room == r && q.Foot.Touches(box)) || _plan.Fixtures.Any(f => f.Room == r && f.Kind is not ("deck" or "slab" or "ring" or "bridge" or "perch") && f.Foot.Touches(box))) return false;
+        if (Taken(r, box)) return false;
         return !_keepWall.Any(k => Vector2.Distance(new(k.At.X, k.At.Z), p) < k.Half + half + 0.08f && k.At.Y > r.Floor && k.At.Y < r.Ceiling);
     }
 
     /// <summary>A floor or a ceiling. Up close it has a corner on every square, for shade and dirt; from afar, long strips.</summary>
-    private void Cover(Room r, MeshBuilder b, Solid solid, float y, bool floor, Material m, Vector3 color, Room? hole)
+    /// <param name="cuts">Holes that do not keep to the squares: hatches and the pool.</param>
+    private void Cover(Room r, MeshBuilder b, Solid solid, float y, bool floor, Material m, Vector3 color, Room? hole, List<Area>? cuts = null)
     {
         var front = floor ? Vector3.UnitY : -Vector3.UnitY;
         int most = _level switch { 0 => floor ? 1 : 2, 1 => 4, _ => 1000 };
-        foreach (var (rect, solidToo) in Pieces(r, most, hole).Select(p => (p, false)).Concat(_level == 0 ? Pieces(r, 1000, hole).Select(p => (p, true)) : []))
+        foreach (var (a, solidToo) in Around(most).Select(p => (p, false)).Concat(_level == 0 ? Around(1000).Select(p => (p, true)) : []))
         {
-            var a = rect.Metres;
             Vector3 p0 = new(a.X0, y, a.Z0), p1 = new(a.X1, y, a.Z0), p2 = new(a.X1, y, a.Z1), p3 = new(a.X0, y, a.Z1);
             if (solidToo) solid.Quad(p0, p1, p2, p3, front);
             else b.Quad(p0, p1, p2, p3, front, m, Dirty(color, p0, 1.3f), Dirty(color, p1, 1.3f), Dirty(color, p2, 1.3f), Dirty(color, p3, 1.3f));
+        }
+        IEnumerable<Area> Around(int size)
+        {
+            if (cuts is null or { Count: 0 }) return Pieces(r, size, hole).Select(p => p.Metres);
+            var cut = r.Cells.Keys.Where(c => cuts.Any(a => a.Touches(new Rect(c.X, c.Z, c.X + 1, c.Z + 1).Metres))).ToHashSet();
+            return Pieces(r, size, hole, cut).Select(p => p.Metres).Concat(cut.OrderBy(c => c).SelectMany(c => Without(new Rect(c.X, c.Z, c.X + 1, c.Z + 1).Metres, cuts)));
         }
         foreach (var ((x, z), cell) in r.Cells.OrderBy(c => c.Key.X).ThenBy(c => c.Key.Z))
         {
@@ -298,11 +313,11 @@ public sealed partial class Builder
     }
 
     /// <summary>Full squares of a room joined into rectangles of at most <paramref name="most"/> squares each way.</summary>
-    private static IEnumerable<Rect> Pieces(Room r, int most, Room? hole)
+    private static IEnumerable<Rect> Pieces(Room r, int most, Room? hole, HashSet<(int X, int Z)>? cut = null)
     {
         var b = r.Bounds;
         var done = new HashSet<(int, int)>();
-        bool Free(int x, int z) => r.At(x, z) == Cell.Full && !done.Contains((x, z)) && (hole is null || hole.At(x, z) == Cell.None);
+        bool Free(int x, int z) => r.At(x, z) == Cell.Full && !done.Contains((x, z)) && (hole is null || hole.At(x, z) == Cell.None) && cut?.Contains((x, z)) != true;
         for (int z = b.Z0; z < b.Z1; z++) for (int x = b.X0; x < b.X1; x++)
         {
             if (!Free(x, z)) continue;
@@ -324,7 +339,7 @@ public sealed partial class Builder
         var (b, solid) = On(w.A);
         Vector3 through = Compass.Vector(w.Facing), along = Compass.Vector(w.Facing + 1), at = Geo.Flat(w.At, 0);
         float half = w.Width / 2, lip = 0.05f, deep = w.Thick / 2 + lip, wide = w.Frame + lip;
-        var color = w.Circuit is not null && w.Kind == WayKind.Door ? _warning : w.Kind is WayKind.Vent or WayKind.Window ? _steel : _dark;
+        var color = w.Circuit is not null && w.Kind == WayKind.Door ? _warning : w.Kind is WayKind.Vent or WayKind.Window ? _steel : w.Heavy ? _steel * 0.7f : _dark;
         void Bar(float s0, float s1, float y0, float y1)
         {
             Vector3 p = at + along * s0 - through * deep, q = at + along * s1 + through * deep;
@@ -357,9 +372,9 @@ public sealed partial class Builder
         {
             // The grille has been kicked out and leans beside the opening of the hall.
             Vector3 foot = Geo.Flat(w.Face(w.A) + Compass.Flat(w.Into(w.A)) * 0.28f, w.Bottom) + along * (half + 0.95f), top = foot + Vector3.UnitY * 1.35f - Compass.Vector(w.Into(w.A)) * 0.2f;
-            if (w.A.Holds(new Vector2(foot.X, foot.Z) + Compass.Flat(w.Facing + 1) * 0.6f) && !_plan.Places.Any(p => p.Foot.Grow(0.7f).Holds(new Vector2(foot.X, foot.Z)))) b.Beam(foot, top, 1.3f, 0.03f, Material.Grate, _steel, Compass.Vector(w.Into(w.A)));
+            if (w.A.Holds(new Vector2(foot.X, foot.Z) + Compass.Flat(w.Facing + 1) * 0.6f) && !_plan.Places.Any(p => p.Foot.Grow(0.7f).Holds(new Vector2(foot.X, foot.Z))) && !Taken(w.A, Area.Around(new(foot.X, foot.Z), 1.3f, 1.3f))) b.Beam(foot, top, 1.3f, 0.03f, Material.Grate, _steel, Compass.Vector(w.Into(w.A)));
         }
-        if (w.HasLeaves) Leaves(w);
+        if (w.Heavy) HeavyLeaf(w); else if (w.HasLeaves) Leaves(w);
     }
 
     /// <summary>How far each leaf of a door has slid open, as somebody finds it.</summary>

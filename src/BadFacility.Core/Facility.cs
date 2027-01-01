@@ -18,11 +18,11 @@ public sealed class Facility
         (Recipe, Plan) = (plan.Recipe, plan);
         Parts = Builder.Build(plan);
         Map = new WalkMap(this);
-        Checks = [.. plan.Checks, .. WalkProof.Run(this)];
+        Checks = [.. plan.Checks, .. plan.Sea is null ? WalkProof.Run(this) : SunkenWalkProof.Run(this)];
     }
 
     /// <summary>The same recipe always gives the same place. Throws if no layout can be found.</summary>
-    public static Facility Generate(Recipe recipe) => new(Planner.Make(recipe));
+    public static Facility Generate(Recipe recipe) => new(recipe.Sunken ? SunkenPlanner.Make(recipe) : Planner.Make(recipe));
     /// <summary>Builds a plan that somebody has already looked at.</summary>
     public static Facility From(Plan plan) => new(plan);
 

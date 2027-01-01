@@ -60,6 +60,18 @@ public sealed record TextureSet(Image Color, Image Normal, Image Orm)
                 float g = 0.72f + (big - 0.5f) * 0.32f + (fine - 0.5f) * 0.22f + (grain - 0.5f) * 0.05f - seam * 0.22f - pore * 0.3f - runs * 0.10f;
                 return new(fine * 0.003f + grain * 0.0006f - seam * 0.006f - pore * 0.004f, new Vector3(1, 0.985f, 0.95f) * g, 0.92f - big * 0.08f, 0);
             }
+            case Material.Boards:
+            {
+                // 3 m: concrete that was poured against rough boards 15 cm wide. Each board left its grain, its edge and its own shade.
+                float y = v * 3, x = u * 3, board = MathF.Floor(v * 20), shift = Noise.Random((int)board, 0, 0, 51), edge = Line(y, 0.15f, 0.010f);
+                float butt = Line(x + shift * 3, 1.5f, 0.007f), deep = Noise.Random((int)board, 1, 0, 53), tone = Noise.Random((int)board, 2, 0, 57);
+                float along = MathF.Abs(2 * (u + shift - MathF.Floor(u + shift)) - 1); // there and back again, so the grain has no seam
+                float veins = Noise.Tiled(along * 4 + board * 3, v * 240, 240, 59), fibre = Noise.Tiled(along * 14 + board * 5, v * 480, 480, 67);
+                float hole = Geo.Smooth(0.030f, 0.022f, MathF.Sqrt(MathF.Pow(x - MathF.Round(x / 1.5f) * 1.5f, 2) + MathF.Pow(y - 0.75f - MathF.Round((y - 0.75f) / 1.5f) * 1.5f, 2)));
+                float runs = Noise.Tiled(u * 40, v * 2, 40, 41) * Geo.Smooth(0.4f, 0.75f, Noise.Cloud(u, v, 4, 43, 2));
+                float g = 0.70f + (big - 0.5f) * 0.28f + (tone - 0.5f) * 0.14f + (veins - 0.5f) * 0.12f + (fibre - 0.5f) * 0.05f - edge * 0.16f - butt * 0.14f - hole * 0.35f - runs * 0.10f;
+                return new(deep * 0.004f + veins * 0.0016f + fibre * 0.0004f - edge * 0.004f - butt * 0.003f - hole * 0.012f, new Vector3(1, 0.985f, 0.95f) * g, 0.94f - big * 0.06f, 0);
+            }
             case Material.Panel:
             {
                 // Sheets of 2 by 1 m, screwed on.

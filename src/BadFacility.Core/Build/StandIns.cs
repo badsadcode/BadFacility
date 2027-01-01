@@ -18,6 +18,24 @@ public static class StandIns
         return b;
     }
 
+    /// <summary>The boat in its dock, plain: a round hull with a hatch on top. The game brings the real one.</summary>
+    public static MeshBuilder Boat(Plan plan)
+    {
+        var b = new MeshBuilder(0);
+        var (size, dock) = (plan.Recipe.Boat, plan.Sea!.Dock);
+        Vector3 ahead = Compass.Vector(dock.Facing), up = Vector3.UnitY;
+        float r = MathF.Min(size.Width, size.Height) / 2 - 0.1f, half = size.Length / 2;
+        Vector3 hull = new(0.30f, 0.20f, 0.05f), dark = new(0.05f, 0.055f, 0.06f);
+        b.Round(dock.At - ahead * (half - r), dock.At + ahead * (half - r), r, r, 28, Material.Paint, hull);
+        foreach (int s in new[] { -1, 1 }) for (int i = 0; i < 6; i++)
+        {
+            float a0 = i * Geo.Pi / 12, a1 = (i + 1) * Geo.Pi / 12;
+            b.Round(dock.At + ahead * (s * (half - r + r * Geo.Sin(a0))), dock.At + ahead * (s * (half - r + r * Geo.Sin(a1))), r * Geo.Cos(a0), MathF.Max(0.02f, r * Geo.Cos(a1)), 28, Material.Paint, hull);
+        }
+        b.Round(dock.At + up * (r - 0.1f), dock.At + up * (r + 0.28f), 0.55f, 0.55f, 20, Material.Metal, dark);
+        return b;
+    }
+
     private static void Draw(MeshBuilder b, Place p)
     {
         Vector3 front = Compass.Vector(p.Facing), side = Compass.Vector(p.Facing + 1);

@@ -33,7 +33,8 @@ brings air down, and that shaft has a ladder. Someone who can read the surface k
 The first game that uses it is not the only customer **(Tom: it should do a lot more than this game needs)**. The generator knows nothing about
 any game's story or monsters. It knows rooms, doors, power, ladders and ways out.
 
-**BadDepths** is a different, later generator, for underwater bases **(Tom)**. It isn't part of this document.
+**BadDepths** is a different, later generator, for underwater bases **(Tom)**. A station on the sea bed that one reaches by
+submarine is a type of its own here in BadFacility (section 14).
 
 ## 2. What it is for
 
@@ -76,6 +77,8 @@ A **recipe** is a small file. Everything has a default, so `badfacility make --s
 | `size` | `small` (6 to 10 rooms), `medium` (about 12), `large` (15 to 20) | Rooms on each storey of the underground half, without corridors |
 | `share` | 0.15 to 0.9 | Floor area above ground compared with below. This is Tom's "not that much smaller" |
 | `atrium` | `none`, `sometimes`, `always` | Whether the round hall is open through up to four storeys, with balconies and bridges |
+| `prizeFloor` | `first`, `deepest`, `any` | On which floor the locked room with the prize lies |
+| `prizeWalk` | 0 to 150 m | How far it is at least from the generator, on foot by the shortest way |
 | `depth` | 1 to 6 floors | How many floors lie under each other |
 | `style` | `industrial`, `bunker`, `clean`, and more later | Walls, floors, frames, lamps |
 | `condition` | `working`, `abandoned`, `wrecked`, `burnt`, `overgrown` | Dirt, damage, how many lamps still burn |
@@ -435,7 +438,7 @@ some of step 2 with it.
 Medium and large sizes, a ramp, a lift to every floor, and truly round halls. All departments, two more styles, breakable walls, collapses, keys, the breach into
 BadCaves. 
 
-**Built so far (0.4):**
+**Built so far (0.6):**
 
 - [x] A lift to every floor, in about four of five stations. The rest keep their stairs and ladders for it.
 - [x] Round halls: one per station with two or more storeys, two storeys high, 16.5 to 19.5 m across, with a balcony. A door leads to it from the storey above where a
@@ -447,6 +450,8 @@ BadCaves.
   with rooms on its sides, and more big halls below.
 - [x] Atriums (0.4): a round hall 19.5 to 22.5 m across and two to four storeys high. Its place is drawn before any room is planned and then treated like a locked room, so
   every storey is planned around it. Four storeys is the limit: from one balcony through the door of another one never sees farther than the 45 m of section 6.
+- [x] The prize on the deepest floor, or wherever the seed wants it, and a shortest walk from the generator to it (0.5).
+- [x] Sunken stations (0.6), as floor plans, data and proof. Section 14. No model yet.
 - [ ] Open stairs from balcony to balcony, and windows from the rooms beside an atrium.
 - [ ] A ramp, collapses, breakable walls, keys, decontamination, the way into BadCaves.
 
@@ -479,3 +484,99 @@ Up to six floors, more purposes and styles, flooding, facilities made during the
 3. **Noor Interchange or not?** The studio's rules ask for it, the newer Bad generators don't follow it. This document follows the rules. If you have dropped it, sections 8 and
    8.3 get shorter.
 4. **May the lift trap people for a moment?** Riding when the power dies is a great scene once. Proposal: only in the lobby in step 1, in the car later.
+5. ~~Is the sunken station a new type in BadFacility, or BadDepths?~~ A new type in BadFacility (Tom). See 14.6.
+
+## 14. A sunken station
+
+A complex of concrete buildings **on the sea bed** instead of rooms in the ground. One arrives by submarine, and part of it is under water. The mood is the opposite of the big
+halls: dark, cut off, and every sound counts. `"site": "sunken"` in the recipe asks for one.
+
+**Built so far (0.7): the plan and the whole inside,** with collision, walking map, lamps and places for props. One can walk through it in the app. From outside there is nothing to see yet.
+
+![Floor plans of a sunken station](images/badfacility-sunken.svg)
+
+### 14.1 What is different
+
+| | In the ground | On the sea bed |
+| --- | --- | --- |
+| **Way in** | Lift house | A dock: a moon pool, or a docking collar in the wall, behind an airlock |
+| **Way out without power** | Ladder hut | A diver's lock, at least 24 m from the dock |
+| **Shape** | Rooms anywhere in the rock | **Brutalist concrete buildings (Tom):** blocks with one to three floors, overhangs, fins, deep windows, joined by passages. No capsules and no domes |
+| **Floors** | 8 m apart, one to six | 4.5 m apart, one to three |
+| **Large rooms** | Several halls and a round one | One great hall, 8.1 m high, with pillars, a tank and large windows |
+| **Lines of sight** | Up to 45 m | Up to 25 m, or 35 m through the great hall or the dock |
+| **Danger** | The dark | The dark and the water |
+
+### 14.2 How it is planned
+
+`SunkenPlanner` and everything else about it lies in `Plan/Sunken`. It shares rooms, openings, ladders, circuits, lines of sight and random numbers with the planner for the ground.
+
+1. **Which buildings.** They stand on a coarse chequerboard, four or eight of them in a ring, so one can always walk around. The dock and the escape hang on the outside. There are
+   6 in a small station, 7 or 8 in a medium one, 10 or 11 in a large one.
+2. **Which of them are wet.** A flooded building may not cut off any other, and the one with the generator never floods on its main floor.
+3. **Rooms.** A building is a **wing** (rooms along a corridor with a bend, and stairs), a **cluster** (rooms that open into each other), or the **great hall**. Each has a theme:
+   energy, living, command, or the purpose of the station. Floors above reach out over the walls below, and the lowest ones stand back.
+4. **Passages** join them, all on one floor, with a pressure door at each end. Each has two bends, so one never looks from one building through it into the next.
+5. **Ladders and doors.** Rooms without a door to each other often get a crawl way.
+6. **The prize** lies in the building that is pumped out last, behind a door that also waits for the generator.
+7. **Screens.** Where a line of sight is still too long, a concrete screen goes into it. That is cover too.
+8. **Pumps, windows, hiding places, fins.** The panel of each pump hangs where one gets to before it is needed, if possible in rooms that the last pump has made free.
+
+### 14.3 Water
+
+**A building is one watertight section**, and so is each passage and each airlock. Only pressure doors join sections. They are worked by a wheel: 6 turns, 8 seconds, heard 30 m away,
+no power. Those with water behind them begin shut.
+
+A section is `dry`, `part` or `flooded`. Through up to 1.0 m one can wade. The file says how high the water stands and how much of it there is below each half metre, and the game
+draws it: **there is no water mesh.** What stands in the rooms is not taken off the volume.
+
+**About a moon pool:** it only stays open because the air inside presses as hard as the sea outside. A game that lets the dock lose its air floods the dock.
+
+### 14.4 What the proof asks
+
+| Check | Rule |
+| --- | --- |
+| `dry_start` | From the dock one gets to the generator without power and without swimming |
+| `pumps` | With the generator running, pump after pump, every room can be reached. No pump needs itself |
+| `water` | The water shuts something off, if water was asked for |
+| `trapped` | From every place one can get to, the dock and the diver's lock can both be reached without power, at the beginning and when all is pumped out |
+| `escape` | They are at least 24 m apart |
+| `airlocks` | Two doors each, both shut, and no way around. Only pressure doors join sections, and none stands open in the water |
+| `stalker` | A body of 1.2 x 2.4 m can walk around through at least three buildings, past everything that stands there |
+| `hide` | On that way round a hiding place is at most 22 m away on foot |
+| `crawl` | At least two crawl ways |
+| `sight` | The lines of sight of 14.1 |
+| `ground` | No room touches the sea bed, and nothing is in the way of the boat |
+| `whole` | In every room one gets from each door, ladder, switch and hiding place to all others. A hatch and a locker can cut a room in two |
+| `size` | At least 15, 20 or 28 rooms, by size, and every floor that was ordered |
+
+These are measured on the plan. On the finished mesh, with collision and furniture, the same questions are asked again:
+
+| Check | Rule |
+| --- | --- |
+| `mesh_reach` | Every room can be reached from the dock once the pumps have run |
+| `mesh_trapped` | From every square one gets to both ways out without power |
+| `mesh_stairs` | All stairs can be walked |
+| `mesh_stalker` | The large body gets through its whole round. Where two rounds only meet in a room that is part of neither, each counts for itself |
+| `mesh_hide` | One can walk up to every hiding place, and a body fits in |
+| `mesh_closed` | No gap in the collision |
+| `walked` | A body of 0.70 x 1.86 m walks into every room, opening the heavy doors on its way |
+
+`Furnisher` takes away furniture that stands in the way of the large body, of a switch, a pump or a hiding place.
+
+### 14.5 What comes next
+
+1. ~~Plan and proof~~ (0.6)
+2. ~~Inside: rooms, pressure doors, windows, crawl ways, hiding places, props, the app~~ (0.7)
+3. **Outside:** raw concrete in large forms, fins, stairs and pipes on the walls, legs, lamps, and coarser levels for far away. The fins are in the data already.
+
+### 14.6 Name and place
+
+**Decided (Tom, 2027-01-01): a new type in BadFacility,** not a tool of its own. One walking map, one proof, one app and one file format serve both.
+
+### 14.7 Other kinds, one line each
+
+- **Mine:** rough tunnels, a shaft with a cage, rails, collapsed galleries, a way into BadCaves.
+- **Overrun:** walls broken through between rooms, growth, nests. Better a condition than a type, so that any station can have it.
+- **Small bunker:** one floor, 6 to 10 rooms. Nearly there: `depth` 1 and `size` small, but without the generator hall.
+- **Conditions** `overgrown` and `burnt`.

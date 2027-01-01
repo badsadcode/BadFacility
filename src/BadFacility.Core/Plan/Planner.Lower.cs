@@ -62,6 +62,8 @@ public sealed partial class Planner
         if (_rng.Chance(_recipe.Loops)) { var (a, b) = (_rng.Pick(rooms), _rng.Pick(rooms)); if (a != b && a.Kind == RoomKind.Room && b.Kind == RoomKind.Room) Corridor(a, b); }
 
         LadderUp(level, stairs, rooms, from);
+        _level = level;
+        if (level == _prizeOn) Prize(rooms, [stairs, .. lobby is null ? Array.Empty<Room>() : [lobby], _plan.Room(Named("ladder_shaft", level))]);
         if (new[] { first, second }.FirstOrDefault(r => r.Circular) is { } round) { if (round.Atrium) Balconies(round); else Ring(round, from); }
         _level = level;
         JoinLocked(rooms);
@@ -70,10 +72,31 @@ public sealed partial class Planner
 
     private List<Room> _lowest = [];
 
+    /// <summary>The floor of the room with the prize.</summary>
+    private int _prizeOn = 1;
+
+    /// <summary>It is the same in every attempt, and never a floor too high up for the walk that is asked for. A locked prize stays on its floor, whatever the seed says.</summary>
+    private int PrizeLevel()
+    {
+        if (_purpose.Lockable(_recipe).FirstOrDefault(r => r.Job == _purpose.Prize.Job && _locks.ContainsKey(r.Id)) is { Id: not null } held) return held.Level;
+        return _recipe.PrizeFloor switch { "deepest" => _recipe.Depth, "any" => Rng.For(_recipe.Seed, "prize").Whole(Enumerable.Range(1, _recipe.Depth).First(l => _recipe.PrizeWalk <= Recipe.LongestWalkOn(l)), _recipe.Depth), _ => 1 };
+    }
+
+    /// <summary>Puts the room with the prize as far as possible from all ways down. It is no part of the pool, because nobody may walk through it.</summary>
+    private void Prize(List<Room> rooms, Room[] waysDown)
+    {
+        foreach (var parent in rooms.Where(r => r.Kind == RoomKind.Room && !waysDown.Contains(r)).OrderByDescending(r => waysDown.Min(w => Vector2.Distance(w.Middle, r.Middle))).ToList())
+        {
+            try { Attach(parent, _purpose.Prize, "main").Roles.Add("prize"); return; }
+            catch (Stuck) { }
+        }
+        throw new Stuck("the prize");
+    }
+
     /// <summary>Shapes rooms and fills the big ones. Only when all storeys stand, because each may still open a door into the one above it.</summary>
     private void FinishLower()
     {
-        foreach (var r in _plan.Rooms.Where(r => r.Level > 1 && r.Kind == RoomKind.Room && r.Hole is null && !r.Circular && r.Job != "stairwell" && r.Roles.Count == 0).ToList()) Shape(r);
+        foreach (var r in _plan.Rooms.Where(r => r.Level > 1 && r.Kind == RoomKind.Room && r.Hole is null && !r.Circular && r.Job != "stairwell" && (r.Roles.Count == 0 || r.Roles.Contains("prize"))).ToList()) Shape(r);
         foreach (var r in _plan.Rooms.Where(r => r.Roles.Contains("arena")))
         {
             Bevel(r, 1 / 3f, Needs(r));

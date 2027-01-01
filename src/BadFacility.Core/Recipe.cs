@@ -16,13 +16,28 @@ public sealed record Body(string Name, float Width, float Height, float Crouched
 /// </summary>
 public sealed record Recipe
 {
-    public const string ToolVersion = "0.4.1";
+    public const string ToolVersion = "0.7";
 
     public string Name { get; init; } = "";
     public string Version { get; init; } = ToolVersion;
     public ulong Seed { get; init; } = 1;
     public string Purpose { get; init; } = "laboratory";
     public string Parts { get; init; } = "underground";
+    /// <summary>
+    /// Where it stands. underground: in the ground, reached by lift. sunken: a complex of concrete buildings on the sea bed, reached by
+    /// submarine. Only its inside is built so far. It reads Seed, Purpose, Size, Depth, Loops, Damage, Condition,
+    /// Style, the owner, the bodies, and the three settings below.
+    /// </summary>
+    public string Site { get; init; } = "underground";
+    public static readonly string[] Sites = ["underground", "sunken"];
+    /// <summary>Only for a sunken station. pool: the boat comes up in a hole in the floor of the dock. collar: it lies outside at a hatch.</summary>
+    public string Dock { get; init; } = "pool";
+    public static readonly string[] Docks = ["pool", "collar"];
+    /// <summary>Only for a sunken station: the size of the boat that docks. The pool is half a metre larger on each side.</summary>
+    public Boat Boat { get; init; } = new(4, 12, 4);
+    /// <summary>Only for a sunken station: the share of buildings that have water in them, 0 to 0.6.</summary>
+    public float Water { get; init; } = 0.4f;
+    public const int MostSunkenDepth = 3;
     /// <summary>How much there is on each storey: small, medium with about one and a half times the rooms, or large with about twice as many.</summary>
     public string Size { get; init; } = "small";
     public static readonly string[] Sizes = ["small", "medium", "large"];
@@ -49,6 +64,14 @@ public sealed record Recipe
     /// </summary>
     public string Atrium { get; init; } = "sometimes";
     public static readonly string[] Atriums = ["none", "sometimes", "always"];
+    /// <summary>The floor of the room with the prize, whose door waits for the generator: first, deepest, or any, which leaves it to the seed.</summary>
+    public string PrizeFloor { get; init; } = "first";
+    public static readonly string[] PrizeFloors = ["first", "deepest", "any"];
+    /// <summary>At least so many metres on foot from the generator to the prize, by the shortest way. Rides and ladders do not count. 0 asks for nothing.</summary>
+    public float PrizeWalk { get; init; }
+    public const float LongestPrizeWalk = 150;
+    /// <summary>The longest walk worth asking for on each floor, as surveys found it. Beyond it most seeds search for up to a minute and find nothing.</summary>
+    public static float LongestWalkOn(int floor) => floor switch { 1 => 40, 2 => 90, 3 => 120, _ => LongestPrizeWalk };
     /// <summary>Rooms that stay where they are and as they are, whatever the seed says about the rest.</summary>
     public RoomLock[] Locks { get; init; } = [];
     /// <summary>Doors and corridors that stay because all their rooms are locked.</summary>
@@ -58,6 +81,7 @@ public sealed record Recipe
 
     public static readonly string[] Conditions = ["abandoned", "working"];
     public const int MostDepth = 6;
+    [JsonIgnore] public bool Sunken => Site == "sunken";
     [JsonIgnore] public bool Works => Condition == "working";
     /// <summary>The damage one sees.</summary>
     [JsonIgnore] public float Wear => Works ? Damage * 0.33f : Damage;
@@ -74,8 +98,11 @@ public sealed record Recipe
         }
         Only("purpose", Purpose, [.. Core.Purpose.All.Select(p => p.Id)], "mine_head data_centre prison storage black_site");
         Only("parts", Parts, ["underground"], "surface both");
+        Only("site", Site, Sites, "");
+        Only("dock", Dock, Docks, "");
         Only("size", Size, Sizes, "");
         Only("atrium", Atrium, Atriums, "");
+        Only("prizeFloor", PrizeFloor, PrizeFloors, "");
         Only("condition", Condition, Conditions, "wrecked burnt overgrown");
         Core.Style.Get(Style);
         if (Depth is < 1 or > MostDepth) throw new ArgumentException($"depth goes from 1 to {MostDepth} storeys.");
@@ -84,7 +111,15 @@ public sealed record Recipe
         Range("damage", Damage, 0, 1);
         Range("loops", Loops, 0, 1);
         Range("angles", Angles, 0, 1);
+        Range("prizeWalk", PrizeWalk, 0, LongestPrizeWalk);
         Range("share", Share, 0.15f, 0.9f);
+        Range("water", Water, 0, 0.6f);
+        Range("boat.width", Boat.Width, 2, 8);
+        Range("boat.length", Boat.Length, 4, 24);
+        Range("boat.height", Boat.Height, 1.5f, 8);
+        if (Sunken) CheckSunken();
+        int floor = PrizeFloor == "first" ? 1 : Depth;
+        if (PrizeWalk > LongestWalkOn(floor)) throw new ArgumentException($"On floor {floor} the prize can be at most {LongestWalkOn(floor):0} m from the generator. For {PrizeWalk:0} m it has to lie deeper.");
         // The openings have fixed sizes in this version, so nobody larger can be promised a way.
         Range("person.width", Person.Width, 0.3f, 0.8f);
         Range("person.height", Person.Height, 1, 2.2f);
@@ -95,13 +130,23 @@ public sealed record Recipe
         return this;
     }
 
+    /// <summary>What belongs to the ground cannot be asked of a station on the sea bed.</summary>
+    private void CheckSunken()
+    {
+        if (Depth > MostSunkenDepth) throw new ArgumentException($"A sunken station has 1 to {MostSunkenDepth} floors.");
+        if (Depth == 1 && Size == "small") throw new ArgumentException("A small sunken station needs at least 2 floors to have enough rooms.");
+        if (Locks.Length > 0 || Ways.Length > 0) throw new ArgumentException("Rooms of a sunken station cannot be locked yet.");
+        if (PrizeFloor != "first" || PrizeWalk > 0) throw new ArgumentException("In a sunken station the prize lies in the building that is pumped out last. prizeFloor and prizeWalk do not apply.");
+        if (Atrium == "always") throw new ArgumentException("A sunken station has a great hall, but no atrium.");
+    }
+
     private void CheckLocks()
     {
         if (Ways.FirstOrDefault(w => !w.Rooms.All(id => Locks.Any(l => l.Room == id))) is { } loose) throw new ArgumentException($"A way between {string.Join(", ", loose.Rooms)} can only be kept while all of them are locked.");
         foreach (var w in Ways) w.Check();
         if (Locks.Length == 0) return;
         var purpose = Core.Purpose.Get(Purpose);
-        var rooms = purpose.Lockable(Size, Depth).ToDictionary(r => r.Id);
+        var rooms = purpose.Lockable(this).ToDictionary(r => r.Id);
         // An atrium takes more storeys than a plain round hall, and its lock says how many.
         foreach (var l in Locks.Where(l => l.Storeys > 0 && rooms.ContainsKey(l.Room)))
         {
@@ -118,6 +163,7 @@ public sealed record Recipe
         bool Has(string id) => Locks.Any(l => l.Room == id);
         if (Has("control_room") && !Has("generator_hall")) throw new ArgumentException("control_room can only be locked together with generator_hall, because its window looks into it.");
         if (Locks.Count(l => rooms[l.Room].Job == purpose.Round.Job) > 1) throw new ArgumentException("There is only one round hall, so only one can be locked.");
+        if (Locks.Count(l => rooms[l.Room].Job == purpose.Prize.Job) > 1) throw new ArgumentException("There is only one room with the prize, so only one can be locked.");
         foreach (var a in Locks) foreach (var b in Locks)
         {
             if (string.CompareOrdinal(a.Room, b.Room) >= 0 || !a.Bounds.Grow(1).Touches(b.Bounds)) continue;
@@ -167,9 +213,9 @@ public sealed record Recipe
     /// </summary>
     public Recipe After(Recipe before)
     {
-        bool moved = (Seed, Purpose, Size, Depth, Angles, Loops, Atrium) != (before.Seed, before.Purpose, before.Size, before.Depth, before.Angles, before.Loops, before.Atrium);
+        bool moved = (Seed, Site, Purpose, Size, Depth, Angles, Loops, Atrium, PrizeFloor, PrizeWalk) != (before.Seed, before.Site, before.Purpose, before.Size, before.Depth, before.Angles, before.Loops, before.Atrium, before.PrizeFloor, before.PrizeWalk);
         if (!moved || Locks.Length == 0) return this;
-        var rooms = Core.Purpose.All.FirstOrDefault(p => p.Id == Purpose)?.Lockable(Size, Depth).Select(r => r.Id).ToHashSet() ?? [];
+        var rooms = Core.Purpose.All.FirstOrDefault(p => p.Id == Purpose)?.Lockable(this).Select(r => r.Id).ToHashSet() ?? [];
         rooms.IntersectWith(Locks.Where(l => l.State != LockState.Released).Select(l => l.Room));
         return this with
         {

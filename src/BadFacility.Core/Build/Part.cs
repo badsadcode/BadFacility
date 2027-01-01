@@ -6,7 +6,9 @@ namespace BadFacility.Core;
 /// <param name="Axis">The way it goes when it opens or rises.</param>
 /// <param name="Max">How far, in metres.</param>
 /// <param name="Rest">How far it has gone in the file.</param>
-public sealed record Move(Vector3 Axis, float Max, float Rest, string Works);
+/// <param name="Works">What it belongs to: the id of a door, a lift or a hiding place.</param>
+/// <param name="Turns">It hangs on a hinge. Then Axis is the hinge, which runs through the origin of the part, and Max and Rest are angles in radians, right-handed about it.</param>
+public sealed record Move(Vector3 Axis, float Max, float Rest, string Works, bool Turns = false);
 
 /// <summary>A lamp. Its glowing part is a node of its own: hide it, and the light is out.</summary>
 /// <param name="State">on, emergency, off or broken, as somebody finds it.</param>
@@ -27,5 +29,14 @@ public sealed class Part(string name, Room? room)
     /// <summary>Three levels of detail, closest first.</summary>
     public List<MeshBuilder> Levels { get; } = [];
     public Solid Solid { get; } = new();
+    /// <summary>A point of this part in the world when it has gone so far. At Rest it is simply At + p.</summary>
+    public Vector3 Placed(Vector3 p, float gone) => Move switch
+    {
+        null => At + p,
+        { Turns: true } m => At + Turned(p, m.Axis.Y * (gone - m.Rest)),
+        var m => At + p + m.Axis * (gone - m.Rest),
+    };
+    /// <summary>Turned about the vertical, right-handed: from +Z towards +X.</summary>
+    public static Vector3 Turned(Vector3 p, float angle) { float s = Geo.Sin(angle), c = Geo.Cos(angle); return new(p.X * c + p.Z * s, p.Y, p.Z * c - p.X * s); }
     public int Triangles(int level) => Levels[level].Triangles;
 }
